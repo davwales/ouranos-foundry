@@ -25,11 +25,13 @@ public static class EventBus
 
     /// <summary>
     /// Calls <paramref name="handler"/> for every <typeparamref name="T"/> published until the
-    /// returned subscription is disposed. If the handler belongs to a Godot object that is
-    /// freed, the subscription ends by itself.
+    /// returned subscription is disposed. If the handler is a method of a Godot object (or a
+    /// lambda capturing only <c>this</c>) and that object is freed, the subscription ends by
+    /// itself. A lambda that captures other variables isn't tracked this way: pass an owner.
     /// </summary>
     public static IDisposable Subscribe<T>(Action<T> handler)
     {
+        ArgumentNullException.ThrowIfNull(handler);
         return Add(new Subscription(typeof(T), handler, null));
     }
 
@@ -41,6 +43,7 @@ public static class EventBus
     public static IDisposable Subscribe<T>(Node owner, Action<T> handler)
     {
         ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(handler);
         var subscription = new Subscription(typeof(T), handler, owner);
         owner.Connect(
             Node.SignalName.TreeExiting,
@@ -128,8 +131,8 @@ public static class EventBus
     {
         private readonly Node? _owner;
 
-        // The object whose lifetime bounds the subscription: the owner, else the handler's target.
-        private readonly GodotObject? _anchor;
+        // The Godot object the handler is a method of, if any. Freeing it ends the subscription.
+        private readonly GodotObject? _target;
         private bool _disposed;
 
         public Subscription(Type type, Delegate handler, Node? owner)
@@ -137,7 +140,7 @@ public static class EventBus
             Type = type;
             Handler = handler;
             _owner = owner;
-            _anchor = owner ?? handler.Target as GodotObject;
+            _target = handler.Target as GodotObject;
             if (owner is not null)
             {
                 OnOwnerExiting = Callable.From(Dispose);
@@ -151,7 +154,9 @@ public static class EventBus
         public Callable OnOwnerExiting { get; }
 
         public bool IsLive =>
-            !_disposed && (_anchor is null || GodotObject.IsInstanceValid(_anchor));
+            !_disposed
+            && (_owner is null || GodotObject.IsInstanceValid(_owner))
+            && (_target is null || GodotObject.IsInstanceValid(_target));
 
         public void Dispose()
         {

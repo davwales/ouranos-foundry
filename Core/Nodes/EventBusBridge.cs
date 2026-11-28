@@ -29,7 +29,10 @@ public partial class EventBusBridge : Node
         EventBus.Subscribe<NamedEvent>(this, OnEvent);
     }
 
-    /// <summary>Publishes a <see cref="NamedEvent"/> on the bus, reaching C# and every bridge.</summary>
+    /// <summary>
+    /// Publishes a <see cref="NamedEvent"/> on the bus, reaching C# and every bridge. GDScript
+    /// has to pass both arguments (<c>null</c> for no payload).
+    /// </summary>
     public void Publish(StringName name, Variant payload = default)
     {
         EventBus.Publish(new NamedEvent(name, payload));

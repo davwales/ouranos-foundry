@@ -95,7 +95,7 @@ public override void _EnterTree()
 
 Plain C# objects dispose the returned subscription instead: `_subscription.Dispose()`.
 
-From GDScript, use an `EventBusBridge`, either as a child node or as an autoload (add `res://addons/ouranos_foundry/Core/Nodes/EventBusBridge.cs` as, say, `Events`). C# code reaches GDScript by publishing a `NamedEvent`:
+From GDScript, use an `EventBusBridge`, either as a child node or as an autoload (add `res://addons/ouranos_foundry/Core/Nodes/EventBusBridge.cs` as, say, `Events`). GDScript has to pass both arguments to `Publish` (`null` for no payload). C# code reaches GDScript by publishing a `NamedEvent`:
 
 ```gdscript
 func _ready() -> void:
@@ -119,7 +119,7 @@ You can also drop a bridge into a scene with `EventName = chest_opened` and conn
 - **Synchronous** on the publishing thread, in subscription order. Publish from the main thread when handlers touch the scene tree (procgen passes run on worker threads).
 - **Re-entrancy.** A handler may publish, subscribe or unsubscribe. A subscription added during a publish receives the next event, not the current one. A subscription disposed during a publish isn't called again.
 - **Failures.** A handler that throws is reported with `GD.PushError`, and the remaining handlers still run.
-- **Lifetime.** An owned subscription ends when its owner exits the tree. Subscribe in `_EnterTree` (not `_Ready`) for nodes that leave and re-enter the tree, such as pooled ones. Whether or not it has an owner, a subscription never calls into a freed node: one whose owner, or whose handler's target, has been freed is dropped at the next publish.
+- **Lifetime.** An owned subscription ends when its owner exits the tree. Subscribe in `_EnterTree` (not `_Ready`) for nodes that leave and re-enter the tree, such as pooled ones. Whether or not it has an owner, a subscription never calls into a freed node: one whose owner, or whose handler's target, has been freed is dropped at the next publish. That covers handlers that are methods of the node (or lambdas capturing only `this`); a lambda that captures another node in a local isn't tracked, so give it an owner.
 
 ### Bus or signal?
 
