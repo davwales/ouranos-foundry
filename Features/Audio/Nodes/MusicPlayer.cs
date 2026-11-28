@@ -70,7 +70,20 @@ public partial class MusicPlayer : Node
             channel.Update((float)delta);
         }
 
-        if (CurrentPlaylist is not null && _current is not null && IsTrackEnding(_current.Player))
+        if (_current is null)
+        {
+            return;
+        }
+
+        if (CurrentPlaylist is null)
+        {
+            // A single, non-looping track has played to its end.
+            if (!_current.Player.Playing)
+            {
+                Switch(null, 0f, restart: false);
+            }
+        }
+        else if (IsTrackEnding(_current.Player, out var crossfade))
         {
             var next = NextTrack();
             if (next is null)
@@ -78,7 +91,7 @@ public partial class MusicPlayer : Node
                 CurrentPlaylist = null;
             }
 
-            Switch(next, FadeDuration, restart: true);
+            Switch(next, crossfade, restart: true);
         }
     }
 
@@ -135,6 +148,12 @@ public partial class MusicPlayer : Node
             return;
         }
 
+        if (track is not null && !IsInsideTree())
+        {
+            GD.PushError($"MusicPlayer '{Name}' must be in the scene tree to play music.");
+            return;
+        }
+
         var fade = fadeDuration < 0 ? FadeDuration : fadeDuration;
         _current?.FadeTo(0f, fade);
         _current = null;
@@ -173,14 +192,15 @@ public partial class MusicPlayer : Node
 
     // True once the track has ended, or is close enough to its end to start crossfading
     // into the next. A looping stream never ends, so a wrap back to the start counts too.
-    private bool IsTrackEnding(AudioStreamPlayer player)
+    private bool IsTrackEnding(AudioStreamPlayer player, out float crossfade)
     {
         var position = player.GetPlaybackPosition();
         var wrapped = position < _lastPosition;
         _lastPosition = position;
 
         var length = player.Stream?.GetLength() ?? 0;
-        var crossfade = Mathf.Min(FadeDuration, length / 2);
+        // Tracks shorter than two fades get a shorter one, so they still reach full volume.
+        crossfade = (float)Mathf.Min(FadeDuration, length / 2);
         return !player.Playing || wrapped || (length > 0 && length - position <= crossfade);
     }
 

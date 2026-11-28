@@ -100,9 +100,11 @@ public partial class AudioManager : Node, ISaveable
     {
         foreach (var (bus, volume) in data[VolumesKey].AsGodotDictionary())
         {
-            if (AudioServer.GetBusIndex(bus.AsStringName()) >= 0)
+            // Not SetVolume: its 0..1 clamp would pull a bus mixed above 0 dB down to 0 dB.
+            var index = AudioServer.GetBusIndex(bus.AsStringName());
+            if (index >= 0)
             {
-                SetVolume(bus.AsStringName(), volume.AsSingle());
+                AudioServer.SetBusVolumeLinear(index, Mathf.Max(0f, volume.AsSingle()));
             }
         }
 
