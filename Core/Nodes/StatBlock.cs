@@ -81,8 +81,7 @@ public partial class StatBlock : Node, ISaveable
             return false;
         }
 
-        var state = Find(modifier.StatId);
-        if (state is null)
+        if (!States.TryGetValue(modifier.StatId, out var state))
         {
             return false;
         }
@@ -98,10 +97,13 @@ public partial class StatBlock : Node, ISaveable
         return RemoveWhere(applied => applied.Modifier == modifier) > 0;
     }
 
-    /// <summary>Removes every modifier added with this source. Returns how many were removed.</summary>
-    public int RemoveModifiersFrom(GodotObject source)
+    /// <summary>
+    /// Removes every modifier added with this source. Returns how many were removed.
+    /// A null source (which is also what GDScript passes for a freed object) removes nothing.
+    /// </summary>
+    public int RemoveModifiersFrom(GodotObject? source)
     {
-        return RemoveWhere(applied => applied.Source == source);
+        return source is null ? 0 : RemoveWhere(applied => applied.Source == source);
     }
 
     public void ClearModifiers()
@@ -229,7 +231,8 @@ public partial class StatBlock : Node, ISaveable
     {
         var oldValue = state.Value;
         state.Value = Evaluate(state);
-        if (state.Value != oldValue)
+        // Equals, unlike !=, treats NaN as equal to itself, so a NaN stat doesn't signal forever.
+        if (!state.Value.Equals(oldValue))
         {
             EmitSignal(SignalName.StatChanged, state.Definition.Id, oldValue, state.Value);
         }
@@ -258,6 +261,12 @@ public partial class StatBlock : Node, ISaveable
             else if (states.ContainsKey(definition.Id))
             {
                 GD.PushError($"StatBlock '{Name}': stat '{definition.Id}' is listed twice.");
+            }
+            else if (definition.MinValue > definition.MaxValue)
+            {
+                GD.PushError(
+                    $"StatBlock '{Name}': stat '{definition.Id}' has MinValue above MaxValue."
+                );
             }
             else
             {

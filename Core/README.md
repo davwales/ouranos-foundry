@@ -120,7 +120,7 @@ value = (base + Σ Add) × (1 + Σ PercentAdd) × Π Multiply
 
 - **Sources** are any `GodotObject`: an item resource, a `StatusEffectInstance`, a node. Two items sharing one modifier resource are separate applications, removed separately by source. `RemoveModifier(modifier)` removes every application of that modifier, whatever its source.
 - **Unknown stats:** `GetValue` and friends push an error and return 0; `AddModifier` returns false. Check `HasStat` for optional stats.
-- **Stats** is read the first time the block is used. A duplicated or empty `Id` pushes an error and is skipped.
+- **Stats** is read the first time the block is used. A duplicated or empty `Id`, or a `MinValue` above `MaxValue`, pushes an error and the stat is skipped.
 - **Saving** stores base values only. Modifiers belong to their sources (equipment, effects), which re-apply them when they are restored. Saved stats the block no longer has are ignored.
 - From GDScript, call the same methods and connect to `StatChanged`. GDScript has to pass every argument, e.g. `stats.AddModifier(modifier, null)`.
 
