@@ -158,10 +158,8 @@ public partial class WorldGenerator : Node, ISaveable
             return true;
         }
 
-        return BuildBlueprint(
-            "Generating world blueprint...",
-            (config, definitions) =>
-                BlueprintPipeline?.RunPasses(config, definitions, WorldState, LogLevel)
+        return BuildBlueprint("Generating world blueprint...", (config, definitions) =>
+            BlueprintPipeline?.RunPasses(config, definitions, WorldState, LogLevel)
         )
             is null;
     }

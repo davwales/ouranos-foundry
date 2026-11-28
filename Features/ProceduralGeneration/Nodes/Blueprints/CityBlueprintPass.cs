@@ -141,8 +141,7 @@ public partial class CityBlueprintPass : BlueprintPass
     {
         var cityId = StableId.Create(region.Id, "city", (ulong)cityIndex);
         var biomeDef = definitions.GetBiome(region.BiomeId);
-        var sizeId =
-            biomeDef.CitySizeDistribution?.Sample(rng)
+        var sizeId = biomeDef.CitySizeDistribution?.Sample(rng)
             ?? definitions.CitySizes.FirstOrDefault()?.Id
             ?? "village";
         var sizeDef = definitions.GetCitySize(sizeId);
