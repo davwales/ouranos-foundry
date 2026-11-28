@@ -27,11 +27,11 @@ Rolling is deterministic for a given seed. Each roll and each sub-table uses `rn
 From a scene or GDScript, let `LootTableRoller` own the stream:
 
 ```gdscript
-var results: Array[LootResult] = $LootTableRoller.roll()   # uses Seed, or a fresh seed with AutoSeed
-$LootTableRoller.set_seed(1234)                             # reproducible from here on
+var results: Array[LootResult] = $LootTableRoller.Roll()   # uses Seed, or a fresh seed with AutoSeed
+$LootTableRoller.SetSeed(1234)                              # reproducible from here on
 ```
 
-`AutoSeed` is on by default, so every session rolls differently; `ActiveSeed` reports the seed in use so you can reproduce a session. Successive `Roll()` calls continue the same stream.
+`AutoSeed` is on by default, so every session rolls differently; `ActiveSeed` reports the seed in use (set by the first `Roll()` or by `SetSeed`) so you can reproduce a session. Successive `Roll()` calls continue the same stream.
 
 ## Extending
 

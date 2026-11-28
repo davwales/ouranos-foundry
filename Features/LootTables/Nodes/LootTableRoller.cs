@@ -35,6 +35,7 @@ public partial class LootTableRoller : Node
     /// <summary>
     /// The seed the parameterless <see cref="Roll()"/> stream started from: <see cref="Seed"/>,
     /// or the generated one when <see cref="AutoSeed"/> is on. Log it to reproduce a session.
+    /// Set by the first <see cref="Roll()"/> and by <see cref="SetSeed"/>.
     /// </summary>
     public long ActiveSeed { get; private set; }
 
@@ -62,6 +63,7 @@ public partial class LootTableRoller : Node
     public void SetSeed(long seed)
     {
         Seed = seed;
+        ActiveSeed = seed;
         AutoSeed = false;
         _rng = null;
     }
