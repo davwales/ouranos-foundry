@@ -20,8 +20,8 @@ public sealed class StateMachine<TState>(
 {
     private const int MaxChainedTransitions = 32;
 
-    private readonly IEqualityComparer<TState> _comparer =
-        comparer ?? EqualityComparer<TState>.Default;
+    private readonly IEqualityComparer<TState> _comparer = comparer
+        ?? EqualityComparer<TState>.Default;
     private readonly Dictionary<TState, Callbacks> _callbacks = new(
         comparer ?? EqualityComparer<TState>.Default
     );

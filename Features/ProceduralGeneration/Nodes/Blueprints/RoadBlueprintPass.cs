@@ -126,10 +126,8 @@ public partial class RoadBlueprintPass : BlueprintPass
         var edges = BuildEdges(cities);
         edges.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
-        RunKruskalMst(
-            edges,
-            cities.Count,
-            (from, to) => roads.Add(CreateRoad(rng, cities[from], cities[to], config, roadTypeId))
+        RunKruskalMst(edges, cities.Count, (from, to) =>
+            roads.Add(CreateRoad(rng, cities[from], cities[to], config, roadTypeId))
         );
 
         return roads;
@@ -198,25 +196,21 @@ public partial class RoadBlueprintPass : BlueprintPass
 
         edges.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
-        RunKruskalMst(
-            edges,
-            hubs.Count,
-            (from, to) =>
+        RunKruskalMst(edges, hubs.Count, (from, to) =>
+        {
+            var road = CreateRoad(rng, hubs[from], hubs[to], genConfig, hubRoadTypeId);
+            roads.Add(road);
+
+            if (world.CityById.TryGetValue(hubs[from].Id, out var sourceCity))
             {
-                var road = CreateRoad(rng, hubs[from], hubs[to], genConfig, hubRoadTypeId);
-                roads.Add(road);
-
-                if (world.CityById.TryGetValue(hubs[from].Id, out var sourceCity))
-                {
-                    sourceCity.RoadIds.Add(road.Id);
-                }
-
-                if (world.CityById.TryGetValue(hubs[to].Id, out var targetCity))
-                {
-                    targetCity.RoadIds.Add(road.Id);
-                }
+                sourceCity.RoadIds.Add(road.Id);
             }
-        );
+
+            if (world.CityById.TryGetValue(hubs[to].Id, out var targetCity))
+            {
+                targetCity.RoadIds.Add(road.Id);
+            }
+        });
 
         return roads;
     }

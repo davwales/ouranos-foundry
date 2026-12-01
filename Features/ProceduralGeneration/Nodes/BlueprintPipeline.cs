@@ -65,19 +65,16 @@ public partial class BlueprintPipeline : Node
         LogLevel logLevel = LogLevel.Basic
     )
     {
-        var failure = _passes.Run(
-            nameof(BlueprintPipeline),
-            pass =>
-            {
-                var passName = pass.GetType().Name;
-                EmitSignal(SignalName.PassStarted, passName);
-                var rng = new SeededRng(world.Seed, pass.RngSalt);
-                pass.RunPass(
-                    new GenerationContext(config, definitions, world, rng, logLevel, GD.Print)
-                );
-                EmitSignal(SignalName.PassCompleted, passName);
-            }
-        );
+        var failure = _passes.Run(nameof(BlueprintPipeline), pass =>
+        {
+            var passName = pass.GetType().Name;
+            EmitSignal(SignalName.PassStarted, passName);
+            var rng = new SeededRng(world.Seed, pass.RngSalt);
+            pass.RunPass(
+                new GenerationContext(config, definitions, world, rng, logLevel, GD.Print)
+            );
+            EmitSignal(SignalName.PassCompleted, passName);
+        });
 
         if (failure is { } f)
         {
