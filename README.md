@@ -4,6 +4,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 
 | Feature | Summary |
 |---------|---------|
+| [DebugTools](Features/DebugTools/README.md) | In-game console with typed commands, history and completion, shared toggles and a watch overlay |
 | [Health](Features/Health/README.md) | Health component with HUD bar, hearts, floating and grouped UI monitors |
 | [LootTables](Features/LootTables/README.md) | Weighted, deterministic, nestable loot tables as Godot resources |
 | [Persistence](Features/Persistence/README.md) | Save slots for any `ISaveable`: atomic, versioned JSON files with migrations |
@@ -12,6 +13,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 | [StateMachine](Core/README.md#state-machine) (Core) | `StateMachine`/`State` nodes, debug labels and a pure C# `StateMachine<TState>` |
 | [Stats](Core/README.md#stats) (Core) | `StatBlock` with base values, ordered add/percent/multiply/override modifiers by source, and clamping |
 | [EventBus](Core/README.md#event-bus) (Core) | Typed, global publish/subscribe with node-owned subscriptions and a GDScript signal bridge |
+| [DebugCommands](Core/README.md#debug-commands) (Core) | Global registries of debug commands, toggles and watches that any code can add to |
 
 ## Requirements
 

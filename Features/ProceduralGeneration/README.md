@@ -80,7 +80,7 @@ Chunk jobs use `Task.Run` rather than Godot's `WorkerThreadPool`, because it wor
 - **World coordinates:** a chunk's tile (`x`, `y`) is world tile `chunk.Coordinates * ChunkSizeTiles + (x, y)`. Base anything that must line up across chunk borders, such as the street grid, on world coordinates.
 - **Chunk size:** `ChunkConfig` (on `ProceduralGenerationConfig`) is the single source of truth. `ChunkSizeTiles` (default 16) is the chunk width in tiles and `TilePixelSize` (default 1) the tile width in world units. `WorldGenerator` pushes them into `WorldState.ChunkSizeTiles`, `ChunkManager.SetChunkSize` and each `ChunkDescriptor.ChunkSizeTiles`; with no `ChunkConfig` the defaults apply. Passes read `chunk.Descriptor.ChunkSizeTiles`.
 - **Chunk coordinates floor:** convert with `ChunkMath.WorldToChunk` (tiles) or `ChunkMath.PixelToChunk` (world units), never `/`, which truncates toward zero. With 16-tile chunks, tiles -16..-1 are chunk -1 and 0..15 are chunk 0.
-- **Debug drawing:** `Nodes/Diagnostics/` contains a `BlueprintDebugOverlay` (Node2D) with `DebugDrawer` children, which draw from the `WorldState` and `WorldGenerator.Definitions`. Drawers call the protected `RequestRedraw()` to redraw their parent canvas. This is the one sanctioned child-to-parent call; see AGENTS.md.
+- **Debug drawing:** `Nodes/Diagnostics/` contains a `BlueprintDebugOverlay` (Node2D) with `DebugDrawer` children, which draw from the `WorldState` and `WorldGenerator.Definitions`. Drawers call the protected `RequestRedraw()` to redraw their parent canvas. This is the one sanctioned child-to-parent call; see AGENTS.md. In the debug console, `procgen_overlay` shows or hides the overlay and `procgen_<layer>` one drawer (`procgen_city`, `procgen_chunk_grid`, …).
 
 ## Saving
 

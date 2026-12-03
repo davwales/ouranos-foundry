@@ -23,7 +23,7 @@ A generic state machine for movement profiles, AI, menus, game flow and so on. I
 |------|------|------|
 | `StateMachine` | Node | Runs one `State` child at a time. Forwards `_Process`, `_PhysicsProcess` and `_UnhandledInput` to the current state. Emits `StateChanged(from, to)`. |
 | `State` | Node | One state; its node name is the state name. Lifecycle: `Enter`, `Exit`, `Process`, `PhysicsProcess`, `HandleInput`. Emits `Entered`, `Exited` and `TransitionRequested`. |
-| `StateDebugLabel` / `StateDebugLabel3D` | Label / Label3D | Shows the monitored machine's current state (`Prefix` + name). |
+| `StateDebugLabel` / `StateDebugLabel3D` | Label / Label3D | Shows the monitored machine's current state (`Prefix` + name). The `state_labels` debug command hides or shows them all. |
 | `StateMachine<TState>` | C# class | Engine-free machine keyed by any value, usually an enum. |
 
 ### Usage
@@ -207,3 +207,35 @@ You can also drop a bridge into a scene with `EventName = chest_opened` and conn
 - **Use the bus** for facts that many unrelated systems care about, where the listener can't or shouldn't find the emitter: achievements counting kills across every enemy, an audio manager, analytics, a toast UI.
 - **Publish facts, not commands.** `EnemyDefeated`, not `PlaySound`. A command has one intended receiver, so call it directly.
 - **Library features don't publish to the bus.** They expose signals, and your game bridges the ones it cares about, as in the `HealthDepleted` example above. Your game owns its event types.
+
+## Debug commands
+
+Global registries of debug commands, toggles and watched values. Any code registers here, including Core and features, without a reference to the UI that shows them: the [DebugTools](../Features/DebugTools/README.md) console and overlay, or your own.
+
+### Pieces
+
+| Type | Kind | Role |
+|------|------|------|
+| `DebugCommands` | Static C# class | `Register(name, description, handler)` and `Register(owner, …)` for any delegate or a `Callable`; `RegisterToggle(owner, name, description, apply, initial)`; `RegisterAttributed(assembly)`; `Execute(line)`, `Complete(input)`, `Commands`, `Has(name)`. |
+| `DebugWatches` | Static C# class | `Watch(label, getter)` and `Watch(owner, label, getter)`, `Unwatch(label)`, `Read()`. |
+| `DebugCommandAttribute` | Attribute | `[DebugCommand("name", "description")]` on a static method. |
+| `DebugArguments` | Static utility | Splits command lines (quotes, escapes) and converts arguments to parameter types. |
+| `DebugCommandResult` / `DebugCommandInfo` | C# records | The outcome of `Execute` (`Success`, `Output`), and a command's `Name`, `Description` and `Usage`. |
+
+### Usage
+
+```csharp
+DebugCommands.Register(this, "give", "Give an item.", (string item, int count = 1) => inventory.Add(item, count));
+DebugCommands.RegisterToggle(this, "hitboxes", "Show hitboxes.", visible => Hitbox.Visible = visible, Hitbox.Visible);
+DebugWatches.Watch(this, "Speed", () => body.Velocity.Length());
+```
+
+### Semantics
+
+- **Arguments.** A handler's parameters can be `string`, `int`, `long`, `ulong`, `float`, `double`, `bool` (`true`/`false`, `on`/`off`, `yes`/`no`, `1`/`0`), any enum (by name, any case), `Vector2`, `Vector2I`, `Vector3` and `Vector3I` (`3,4` or `(3, 4)`), or nullable versions of these. Optional parameters may be left out, and a trailing `params` array takes the rest. Quote an argument to include spaces: `give "iron sword"`. Numbers use the invariant culture.
+- **Results.** A non-null return value is printed. `Execute` never throws: an unknown command (with a "did you mean" suggestion), a wrong argument count (with the usage line, e.g. `give <item> [count]`), an argument that doesn't convert, and an exception from the handler all come back as an error result.
+- **Names** are one word, matched ignoring case. Registering a taken name shadows the earlier command until the newer one is removed.
+- **Toggles** are on/off switches that any number of owners share, such as every `StateDebugLabel` (`state_labels`). `name` flips the toggle and `name on|off` sets it, for every owner. The first registration sets its value. The toggle remembers it, so later registrations (the labels of the next scene) are set to the current value as soon as they register.
+- **Lifetime** follows the [event bus](#event-bus): an owned registration ends when its owner exits the tree, and a registration whose owner, or whose handler's Godot object, has been freed is dropped. Disposing the returned `IDisposable` ends it at once.
+- **Threads.** Handlers and getters run on the thread that calls `Execute` or `Read`, which is the main thread for the console.
+- **Built in:** `StateDebugLabel` and `StateDebugLabel3D` register `state_labels`. ProceduralGeneration's `BlueprintDebugOverlay` registers `procgen_overlay` and a `procgen_<layer>` per drawer.

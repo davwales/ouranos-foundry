@@ -7,6 +7,7 @@ namespace Ouranos.Foundry.Core.Nodes;
 
 /// <summary>
 /// A billboarded <see cref="Label3D"/> that shows a <see cref="StateMachine"/>'s current state.
+/// The <c>state_labels</c> debug command shows or hides every state label.
 /// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
@@ -32,6 +33,7 @@ public partial class StateDebugLabel3D : Label3D
 
     public override void _EnterTree()
     {
+        StateDebugText.RegisterToggle(this, visible => Visible = visible, Visible);
         if (IsNodeReady())
         {
             MonitorStateMachine(Machine);
