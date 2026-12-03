@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="DialogueGraph" format=3]
+
+[ext_resource type="Script" path="res://addons/ouranos_foundry/Features/Dialogue/Resources/DialogueGraph.cs" id="1_graph"]
+
+[resource]
+script = ExtResource("1_graph")
+SourceFile = "res://Demos/Dialogue/Resources/guard.yarn"

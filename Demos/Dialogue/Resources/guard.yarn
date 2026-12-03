@@ -1,0 +1,37 @@
+// The gate guard. Variables are declared once and keep their values between talks.
+title: Start
+---
+<<declare $gold = 0>>
+<<declare $gate_open = false>>
+<<if $gate_open>>
+    Guard: The gate's open. Off you go.
+    <<stop>>
+<<endif>>
+Guard: Halt! Nobody passes without paying the toll. #line:guard_halt
+-> What's the toll?
+    <<jump Toll>>
+-> Pay 10 gold. <<if $gold >= 10>>
+    <<set $gold to $gold - 10>>
+    Guard: Pleasure doing business. You have {$gold} gold left.
+    <<open_gate>>
+    <<wait 0.6>>
+    The gate creaks open.
+    <<set $gate_open to true>>
+    <<stop>>
+-> I'm the king's messenger! <<if visited("Toll")>>
+    Guard: Ha! And I'm the queen.
+    <<shake>>
+-> Never mind.
+Guard: Move along, then.
+===
+
+title: Toll
+---
+Guard: Ten gold. You have {$gold}.
+<<if $gold < 10>>
+    Guard: Come back when your purse is heavier.
+<<else>>
+    Guard: Well? Pay up.
+<<endif>>
+<<jump Start>>
+===
