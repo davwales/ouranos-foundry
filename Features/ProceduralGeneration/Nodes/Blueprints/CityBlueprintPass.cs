@@ -58,7 +58,6 @@ public partial class CityBlueprintPass : BlueprintPass
             }
         }
 
-        worldState.RebuildLookups();
         ctx.Log($"Placed {cityCount} cities across {worldState.Regions.Count} regions.");
     }
 

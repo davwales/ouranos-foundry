@@ -38,9 +38,6 @@ public partial class RoadBlueprintPass : BlueprintPass
         var hubRoadTypeId = ctx.Definitions.GetRoadType(config.HubRoadTypeId).Id;
         roadCount += ConnectInterRegionRoads(worldState, rng, hubRoadTypeId, genConfig);
 
-        worldState.RebuildLookups();
-        worldState.RebuildSpatialIndex();
-
         ctx.Log($"Placed {roadCount} roads connecting {worldState.Cities.Count} cities.");
     }
 
