@@ -47,6 +47,7 @@ script = ExtResource("4_music")
 [node name="SettingsSaveManager" type="Node" parent="."]
 script = ExtResource("6_save")
 SaveDirectory = "user://audio_demo"
+SaveGroup = ""
 
 [node name="Layout" type="VBoxContainer" parent="."]
 layout_mode = 1

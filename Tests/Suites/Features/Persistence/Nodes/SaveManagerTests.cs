@@ -53,6 +53,34 @@ public class SaveManagerTests
     }
 
     [TestCase]
+    public void SaveAndLoad_WithAnEmptySaveGroup_TouchOnlyRegisteredSaveables()
+    {
+        // Arrange
+        var (root, settings, directory) = CreateManager();
+        settings.With(SaveManager.PropertyName.SaveGroup, "");
+        var gameState = AddSaveable(root, "Player", "player");
+        var volumes = new SampleSaveable { SaveKey = "audio", Count = 3 };
+        settings.Register(volumes);
+        gameState.Count = 10;
+
+        // Act
+        settings.Save(Slot).ShouldBeTrue();
+        var saved = File.ReadAllText(ProjectSettings.GlobalizePath(settings.GetSlotPath(Slot)));
+        gameState.Count = 20;
+        volumes.Count = 0;
+        settings.Load(Slot).ShouldBeTrue();
+
+        // Assert
+        saved.ShouldContain("audio");
+        saved.ShouldNotContain("player");
+        volumes.Count.ShouldBe(3);
+        gameState.Count.ShouldBe(20);
+
+        volumes.Free();
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
     public void Load_AfterSave_RestoresEveryValueWithItsType()
     {
         // Arrange
