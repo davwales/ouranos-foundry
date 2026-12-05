@@ -344,4 +344,26 @@ public class PlayerHealthBarTests
 
         root.Free();
     }
+
+    [TestCase]
+    public void EnterTree_AfterLeavingTheTree_KeepsUpdating()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        bar.MonitorHealthComponent(component);
+
+        // Act
+        root.RemoveChild(bar);
+        component.Damage(20f);
+        root.AddChild(bar);
+        var afterReturning = GetColorRectChildren(bar)[2].Size.X;
+        component.Damage(30f);
+
+        // Assert
+        afterReturning.ShouldBe(0.8f * 300f, 0.01f);
+        GetColorRectChildren(bar)[2].Size.X.ShouldBe(0.5f * 300f, 0.01f);
+
+        root.Free();
+    }
 }

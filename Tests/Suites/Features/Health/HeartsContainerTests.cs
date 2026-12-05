@@ -537,4 +537,26 @@ public class HeartsContainerTests
 
         root.Free();
     }
+
+    [TestCase]
+    public void EnterTree_AfterLeavingTheTree_KeepsUpdating()
+    {
+        // Arrange
+        var (root, component, container) = CreateContainer(
+            baseMaxHealth: 60f,
+            healthPointsPerHeart: 20f
+        );
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        container.MonitorHealthComponent(component);
+
+        // Act
+        root.RemoveChild(container);
+        root.AddChild(container);
+        component.SetBaseMaxHealth(40f);
+
+        // Assert
+        container.GetChildCount().ShouldBe(2);
+
+        root.Free();
+    }
 }

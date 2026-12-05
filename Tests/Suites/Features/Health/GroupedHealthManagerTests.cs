@@ -569,4 +569,103 @@ public class GroupedHealthManagerTests
 
         root.Free();
     }
+
+    [TestCase]
+    public void EnterTree_AfterLeavingTheTree_RestoresRowsAndKeepsUpdating()
+    {
+        // Arrange
+        var (root, component1, component2, manager) = CreateManager(
+            labelFormat: "{Name} {Current}"
+        );
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        manager.RegisterComponent(component1);
+        manager.RegisterComponent(component2, "Boss");
+        var container = GetContainer(manager)!;
+
+        // Act
+        root.RemoveChild(manager);
+        var rowsWhileAway = container.GetChildCount();
+        root.AddChild(manager);
+        component2.Damage(40f);
+
+        // Assert
+        rowsWhileAway.ShouldBe(0);
+        container.GetChildCount().ShouldBe(2);
+        container.GetChild(1).GetChild<Label>(0).Text.ShouldBe("Boss 60");
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void EnterTree_WhenAComponentWasFreedOrUnregisteredMeanwhile_LeavesItOut()
+    {
+        // Arrange
+        var (root, component1, component2, manager) = CreateManager();
+        var parent3 = new Node { Name = "Entity3" };
+        var component3 = new HealthComponent();
+        parent3.AddChild(component3);
+        root.AddChild(parent3);
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        manager.RegisterComponent(component1);
+        manager.RegisterComponent(component2);
+        manager.RegisterComponent(component3);
+        var container = GetContainer(manager)!;
+
+        // Act
+        root.RemoveChild(manager);
+        component1.GetParent().Free();
+        manager.UnregisterComponent(component2);
+        root.AddChild(manager);
+
+        // Assert
+        container.GetChildCount().ShouldBe(1);
+        container.GetChild(0).GetChild<Label>(0).Text.ShouldBe("Entity3");
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void RegisterComponent_WhenTheComponentLeavesAndReentersTheTree_RestoresItsRow()
+    {
+        // Arrange
+        var (root, component1, _, manager) = CreateManager(labelFormat: "{Name} {Current}");
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        manager.RegisterComponent(component1);
+        var container = GetContainer(manager)!;
+        var entity = component1.GetParent();
+
+        // Act
+        root.RemoveChild(entity);
+        var rowsWhileAway = container.GetChildCount();
+        root.AddChild(entity);
+        component1.Damage(10f);
+
+        // Assert
+        rowsWhileAway.ShouldBe(0);
+        container.GetChildCount().ShouldBe(1);
+        container.GetChild(0).GetChild<Label>(0).Text.ShouldBe("Entity1 90");
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void UnregisterComponent_ThenTheComponentReentersTheTree_ShowsNoRow()
+    {
+        // Arrange
+        var (root, component1, _, manager) = CreateManager();
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        manager.RegisterComponent(component1);
+        var container = GetContainer(manager)!;
+        var entity = component1.GetParent();
+
+        // Act
+        manager.UnregisterComponent(component1);
+        root.RemoveChild(entity);
+        root.AddChild(entity);
+
+        // Assert
+        container.GetChildCount().ShouldBe(0);
+
+        root.Free();
+    }
 }

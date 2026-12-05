@@ -303,4 +303,48 @@ public class FloatingHealthBar2DTests
 
         root.Free();
     }
+
+    [TestCase]
+    public void EnterTree_AfterLeavingTheTree_KeepsUpdating()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar();
+        bar.With(FloatingHealthBar2D.PropertyName.Target, component);
+        var scene = new Node();
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(scene);
+        scene.AddChild(root);
+
+        // Act
+        scene.RemoveChild(root);
+        scene.AddChild(root);
+        component.Damage(50f);
+
+        // Assert
+        bar.Visible.ShouldBeTrue();
+        GetColorRectChildren(bar)[1].Size.X.ShouldBe(32f, 0.01f);
+
+        scene.Free();
+    }
+
+    [TestCase]
+    public void EnterTree_WhenTheTargetWasFreedMeanwhile_HidesWithoutThrowing()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar();
+        bar.With(FloatingHealthBar2D.PropertyName.Target, component);
+        var scene = new Node();
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(scene);
+        scene.AddChild(root);
+        component.Damage(10f);
+
+        // Act
+        root.RemoveChild(bar);
+        component.Free();
+        root.AddChild(bar);
+
+        // Assert
+        bar.Visible.ShouldBeFalse();
+
+        scene.Free();
+    }
 }
