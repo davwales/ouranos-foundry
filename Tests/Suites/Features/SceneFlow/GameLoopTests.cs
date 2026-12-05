@@ -57,7 +57,11 @@ public class GameLoopTests
     }
 
     /// <summary>A loop with every default scene, swapping scenes inside a container.</summary>
-    private static Fixture CreateLoop(string? currentScene = null, bool withSplash = true)
+    private static Fixture CreateLoop(
+        string? currentScene = null,
+        bool withSplash = true,
+        string? gameScene = null
+    )
     {
         var container = new Node { Name = "Container" };
         if (currentScene is not null)
@@ -68,7 +72,7 @@ public class GameLoopTests
         var loop = new GameLoop()
             .With(GameLoop.PropertyName.SplashScene, withSplash ? SplashPath : "")
             .With(GameLoop.PropertyName.MainMenuScene, MenuPath)
-            .With(GameLoop.PropertyName.GameScene, GamePath)
+            .With(GameLoop.PropertyName.GameScene, gameScene ?? GamePath)
             .With(GameLoop.PropertyName.GameOverScene, GameOverPath)
             .With(GameLoop.PropertyName.PauseMenuScene, PauseMenu);
         loop.AddChild(CreateManager(container));
@@ -222,6 +226,70 @@ public class GameLoopTests
         // Assert
         StateOf(fixture.Loop).ShouldBe(GameLoop.PlayingState);
         fixture.Loop.Scenes.CurrentScene!.SceneFilePath.ShouldBe(GamePath);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task StartGame_WhileTheMainMenuIsStillFadingIn_LoadsTheGameSceneAfterIt()
+    {
+        // Arrange
+        var fixture = CreateLoop(currentScene: UnrelatedPath, withSplash: false);
+        fixture.Loop.Scenes.Transition.With(FadeTransition.PropertyName.Duration, 0.05f);
+        await Settle(fixture.Loop);
+        fixture.Loop.Begin();
+        fixture.Loop.Scenes.IsChanging.ShouldBeTrue();
+
+        // Act
+        fixture.Loop.StartGame().ShouldBeTrue();
+        await TestWait.Until(() =>
+            fixture.Loop.Scenes.CurrentScene?.SceneFilePath == GamePath
+            && !fixture.Loop.Scenes.IsChanging
+        );
+
+        // Assert
+        StateOf(fixture.Loop).ShouldBe(GameLoop.PlayingState);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task StartGame_WhenTheGameSceneDoesNotExist_ReturnsToTheMainMenu()
+    {
+        // Arrange
+        var fixture = CreateLoop(currentScene: MenuPath, gameScene: "res://does/not/exist.tscn");
+        await Settle(fixture.Loop);
+        var menu = fixture.Loop.Scenes.CurrentScene;
+
+        // Act
+        fixture.Loop.StartGame();
+        await Settle(fixture.Loop);
+
+        // Assert
+        StateOf(fixture.Loop).ShouldBe(GameLoop.MainMenuState);
+        fixture.Loop.Scenes.CurrentScene.ShouldBe(menu);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task StartGame_WhenTheGameSceneFailsToLoad_ReturnsToTheMainMenu()
+    {
+        // Arrange
+        const string notAScene = "user://scene_flow_tests/loop_not_a_scene.tres";
+        DirAccess.MakeDirRecursiveAbsolute("user://scene_flow_tests");
+        ResourceSaver.Save(new Gradient(), notAScene).ShouldBe(Error.Ok);
+        var fixture = CreateLoop(currentScene: MenuPath, gameScene: notAScene);
+        await Settle(fixture.Loop);
+
+        // Act
+        fixture.Loop.StartGame();
+        StateOf(fixture.Loop).ShouldBe(GameLoop.PlayingState);
+        await Settle(fixture.Loop);
+
+        // Assert
+        StateOf(fixture.Loop).ShouldBe(GameLoop.MainMenuState);
+        fixture.Loop.Scenes.CurrentScene!.SceneFilePath.ShouldBe(MenuPath);
 
         fixture.Free();
     }

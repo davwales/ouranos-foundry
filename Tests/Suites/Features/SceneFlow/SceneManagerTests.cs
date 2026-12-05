@@ -20,6 +20,7 @@ public class SceneManagerTests
         manager.SceneChangeStarted += path => log.Add($"Started({path})");
         manager.SceneChanged += path => log.Add($"Changed({path})");
         manager.SceneChangeFailed += (path, _) => log.Add($"Failed({path})");
+        manager.SceneChangeFinished += path => log.Add($"Finished({path})");
         MainTree.Root.AddChild(container);
         MainTree.Root.AddChild(manager);
         return (manager, container, log);
@@ -68,7 +69,7 @@ public class SceneManagerTests
         manager.CurrentScene.Name.ToString().ShouldBe("ManagerChangeTarget");
         manager.CurrentScene.SceneFilePath.ShouldBe(path);
         container.GetChildCount().ShouldBe(1);
-        log.ShouldBe([$"Started({path})", $"Changed({path})"]);
+        log.ShouldBe([$"Started({path})", $"Changed({path})", $"Finished({path})"]);
 
         FreeAll(manager, container);
     }
@@ -89,7 +90,7 @@ public class SceneManagerTests
         // Assert
         accepted.ShouldBeFalse();
         manager.CurrentScene!.Name.ToString().ShouldBe("ManagerBusyFirst");
-        log.ShouldBe([$"Started({first})", $"Changed({first})"]);
+        log.ShouldBe([$"Started({first})", $"Changed({first})", $"Finished({first})"]);
 
         FreeAll(manager, container);
     }
@@ -112,8 +113,71 @@ public class SceneManagerTests
         // Assert
         started.ShouldBeTrue();
         manager.CurrentScene.ShouldBe(current);
-        log.ShouldBe([$"Started({path})", $"Failed({path})"]);
+        log.ShouldBe([$"Started({path})", $"Failed({path})", $"Finished({path})"]);
         ((FadeTransition)manager.Transition).IsCovering.ShouldBeFalse();
+
+        FreeAll(manager, container);
+    }
+
+    [TestCase]
+    public async Task ChangeScene_WhenTheTransitionIsFreedWithTheOutgoingScene_StillEnds()
+    {
+        // Arrange
+        var (manager, container, _) = CreateInTree();
+        var old = new Node { Name = "Old" };
+        var transition = new StuckTransition();
+        old.AddChild(transition);
+        container.AddChild(old);
+
+        // Act
+        manager.ChangeScene(SaveNode("ManagerFreedTransitionFirst"), transition);
+        await TestWait.Until(() => !manager.IsChanging);
+        var accepted = manager.ChangeScene(SaveNode("ManagerFreedTransitionSecond"));
+        await TestWait.Until(() => !manager.IsChanging);
+
+        // Assert
+        accepted.ShouldBeTrue();
+        manager.CurrentScene!.Name.ToString().ShouldBe("ManagerFreedTransitionSecond");
+
+        FreeAll(manager, container);
+    }
+
+    [TestCase]
+    public async Task ChangeScene_WhenTheTransitionLeavesTheTreeWhileRevealing_StillEnds()
+    {
+        // Arrange
+        var (manager, container, log) = CreateInTree();
+        var transition = new StuckTransition();
+        MainTree.Root.AddChild(transition);
+        var path = SaveNode("ManagerDepartingTransition");
+        manager.ChangeScene(path, transition);
+        await TestWait.Until(() => log.Contains($"Changed({path})"));
+
+        // Act
+        transition.Free();
+        await TestWait.Until(() => !manager.IsChanging);
+
+        // Assert
+        log.ShouldBe([$"Started({path})", $"Changed({path})", $"Finished({path})"]);
+
+        FreeAll(manager, container);
+    }
+
+    [TestCase]
+    public async Task ChangeScene_WhenRevealThrows_StillEnds()
+    {
+        // Arrange
+        var (manager, container, log) = CreateInTree();
+        var transition = new StuckTransition { ThrowOnReveal = true };
+        manager.AddChild(transition);
+        var path = SaveNode("ManagerThrowingTransition");
+
+        // Act
+        manager.ChangeScene(path, transition);
+        await TestWait.Until(() => !manager.IsChanging);
+
+        // Assert
+        log.ShouldBe([$"Started({path})", $"Changed({path})", $"Finished({path})"]);
 
         FreeAll(manager, container);
     }

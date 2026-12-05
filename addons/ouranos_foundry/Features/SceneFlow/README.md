@@ -6,7 +6,7 @@ Scene changes behind transitions with background loading, a splash sequence, and
 
 | Type | Kind | Role |
 |------|------|------|
-| `SceneManager` | Node | The autoload that changes scenes: `ChangeScene(path)`, `ChangeSceneToPacked(scene)`, `ReloadCurrentScene()`, `Preload(path)`, `IsChanging`, `CurrentScene`, static `Find(tree)`. Signals `SceneChangeStarted`, `LoadProgress`, `SceneChanged`, `SceneChangeFailed`. |
+| `SceneManager` | Node | The autoload that changes scenes: `ChangeScene(path)`, `ChangeSceneToPacked(scene)`, `ReloadCurrentScene()`, `Preload(path)`, `IsChanging`, `CurrentScene`, static `Find(tree)`. Signals `SceneChangeStarted`, `LoadProgress`, `SceneChanged`, `SceneChangeFailed`, `SceneChangeFinished`. |
 | `SceneTransition` | Node (abstract) | Covers the screen (`Cover`) and shows it again (`Reveal`), both `Task`s. |
 | `FadeTransition` | SceneTransition | Fades to `Color` over `Duration`. The default. |
 | `AnimationTransition` | SceneTransition | Plays `CoverAnimation`/`RevealAnimation` on an `AnimationPlayer`, for wipes and other transitions made in the editor. |
@@ -66,8 +66,9 @@ game.StateChanged += (from, to) => ...;
 
 ## Semantics
 
-- **A change** emits `SceneChangeStarted`, covers the screen, waits for the threaded load (emitting `LoadProgress`), swaps the scene, emits `SceneChanged` while still covered, and reveals. `IsChanging` is true until the reveal ends.
-- **One change at a time.** `ChangeScene` returns false and changes nothing while another change runs (it pushes a warning), when the path isn't a resource, or when the manager isn't in the tree. A resource that fails to load or isn't a scene emits `SceneChangeFailed` after revealing the current scene again.
+- **A change** emits `SceneChangeStarted`, covers the screen, waits for the threaded load (emitting `LoadProgress`), swaps the scene, emits `SceneChanged` while still covered, reveals, and emits `SceneChangeFinished`. `IsChanging` is true until the reveal ends.
+- **One change at a time.** `ChangeScene` returns false and changes nothing while another change runs (it pushes a warning), when the path isn't a resource, or when the manager isn't in the tree. A resource that fails to load or isn't a scene emits `SceneChangeFailed` after revealing the current scene again. To change again as soon as possible, wait for `SceneChangeFinished`: every change that started emits it, failed or not.
+- **Transitions can't strand a change.** A transition outside the tree (say, freed with the outgoing scene) is skipped, one that leaves the tree part-way is abandoned, and a `Reveal` that throws is logged; the change still ends. Keep a transition that should cover the whole change outside the scenes being swapped, e.g. as the manager's child.
 - **Paths** may be `res://` or `uid://` (what file exports store). Signals report the `res://` path.
 - **Loading screen:** shown above the transition once a load has run for `LoadingScreenDelay` (0.2 s), then kept for at least `MinimumLoadingScreenTime` (0.5 s) so it doesn't flash. With a delay of 0 it shows on every change.
 - **`SceneContainer`:** set it to swap scenes as children of that node instead of replacing the tree's current scene, so a HUD or a persistent world root around it stays.
@@ -75,6 +76,7 @@ game.StateChanged += (from, to) => ...;
 - **Splash timing:** each splash fades in for `FadeDuration`, holds for `Duration` and fades out. Skipping fades the current splash out from its current opacity; `SkipAll()` ends the sequence. Without children it finishes on its first frame.
 - **Boot:** the loop starts in Boot and, a frame later, looks at the current scene. If it belongs to a state (you ran a level with F6), it enters that state without reloading. If it's the project's main scene, or there is none, it goes to the start state: `StartState`, else the first state with a scene. Any other scene leaves it in Boot, so running an unrelated test scene isn't taken over; call `Begin()` to start the flow from code.
 - **States:** entering a `GameLoopState` asks for its `Scene`, unless that scene is already current, so Paused → Playing doesn't reload the game. `Resume` returns to the state that was paused. `Pause` works only from Playing (override `CanPause`). Leaving a pausing state, or freeing the loop while in one, unpauses the tree.
+- **The loop's state and scene stay in step.** A state entered while a scene change is still running (Start pressed while the menu fades in) gets its scene as soon as that change ends. If a state's scene can't be loaded, the loop pushes a warning and returns to the state that owns the scene still on screen, or to Boot.
 
 ## Extending
 

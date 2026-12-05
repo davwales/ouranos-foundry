@@ -55,6 +55,7 @@ public partial class GameLoop : StateMachine
 
     private SceneManager? _scenes;
     private SceneManager? _subscribed;
+    private bool _sceneQueued;
 
     public GameLoop()
     {
@@ -181,17 +182,21 @@ public partial class GameLoop : StateMachine
     protected virtual StringName? ResolveBootState(Node? currentScene)
     {
         var path = currentScene?.SceneFilePath ?? "";
-        foreach (var state in States.Values.OfType<GameLoopState>())
+        if (StateOwning(path) is { } owner)
         {
-            if (ScenePaths.AreSame(state.Scene, path))
-            {
-                return state.Name;
-            }
+            return owner.Name;
         }
 
         return currentScene is null || ScenePaths.AreSame(path, ScenePaths.MainScene())
             ? ResolveStartState()
             : null;
+    }
+
+    private GameLoopState? StateOwning(string? scenePath)
+    {
+        return States
+            .Values.OfType<GameLoopState>()
+            .FirstOrDefault(state => ScenePaths.AreSame(state.Scene, scenePath));
     }
 
     private bool IsIn(StringName state)
@@ -270,6 +275,8 @@ public partial class GameLoop : StateMachine
             DisconnectScenes();
             _subscribed = Scenes;
             _subscribed.SceneChanged += OnSceneChanged;
+            _subscribed.SceneChangeFailed += OnSceneChangeFailed;
+            _subscribed.SceneChangeFinished += OnSceneChangeFinished;
         }
     }
 
@@ -288,6 +295,8 @@ public partial class GameLoop : StateMachine
         if (_subscribed is not null && IsInstanceValid(_subscribed))
         {
             _subscribed.SceneChanged -= OnSceneChanged;
+            _subscribed.SceneChangeFailed -= OnSceneChangeFailed;
+            _subscribed.SceneChangeFinished -= OnSceneChangeFinished;
         }
 
         _subscribed = null;
@@ -295,25 +304,78 @@ public partial class GameLoop : StateMachine
 
     private void OnSceneRequested(string path)
     {
+        // The manager runs one change at a time. The state has already changed, so its scene
+        // follows as soon as the running change ends.
+        if (Scenes.IsChanging)
+        {
+            _sceneQueued = true;
+            return;
+        }
+
+        _sceneQueued = false;
         if (Scenes.CurrentScene is { } current && ScenePaths.AreSame(path, current.SceneFilePath))
         {
             (CurrentState as GameLoopState)?.OnSceneReady(current);
             return;
         }
 
+        // A scene that can't be shown is reported through SceneChangeFailed, now or later.
         Scenes.ChangeScene(path);
     }
 
     private void OnSceneChanged(string path)
     {
+        // With a request queued, the state has moved on; OnSceneChangeFinished catches up.
         if (
-            CurrentState is GameLoopState state
+            !_sceneQueued
+            && CurrentState is GameLoopState state
             && ScenePaths.AreSame(state.Scene, path)
             && Scenes.CurrentScene is { } scene
         )
         {
             state.OnSceneReady(scene);
         }
+    }
+
+    private void OnSceneChangeFailed(string path, string error)
+    {
+        if (CurrentState is GameLoopState state && ScenePaths.AreSame(state.Scene, path))
+        {
+            RollBack(path);
+        }
+    }
+
+    private void OnSceneChangeFinished(string path)
+    {
+        if (!_sceneQueued)
+        {
+            return;
+        }
+
+        _sceneQueued = false;
+        if (CurrentState is GameLoopState { Scene.Length: > 0 } state)
+        {
+            OnSceneRequested(state.Scene);
+        }
+    }
+
+    /// <summary>
+    /// The current state's scene couldn't be shown, so return to the state that owns the scene
+    /// still on screen (or Boot), keeping the loop's state and the scene in step.
+    /// </summary>
+    private void RollBack(string failedScene)
+    {
+        var owner = StateOwning(Scenes.CurrentScene?.SceneFilePath);
+        var target = owner?.Name ?? new StringName(BootState);
+        if (CurrentState?.Name == target)
+        {
+            return;
+        }
+
+        GD.PushWarning(
+            $"GameLoop: couldn't change to '{failedScene}' for state '{CurrentState?.Name}'; returning to '{target}'."
+        );
+        TransitionTo(target);
     }
 
     private SceneManager FindOrCreateSceneManager()

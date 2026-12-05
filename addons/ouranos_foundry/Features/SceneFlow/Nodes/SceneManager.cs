@@ -62,6 +62,13 @@ public partial class SceneManager : Node
     [Signal]
     public delegate void SceneChangeFailedEventHandler(string path, string error);
 
+    /// <summary>
+    /// A change that started is over, whether it succeeded or failed: the screen is revealed
+    /// and <c>IsChanging</c> is false, so another change can start.
+    /// </summary>
+    [Signal]
+    public delegate void SceneChangeFinishedEventHandler(string path);
+
     private readonly HashSet<string> _requested = [];
     private SceneTransition? _transition;
     private CanvasLayer? _loadingLayer;
@@ -201,7 +208,7 @@ public partial class SceneManager : Node
                 throw new InvalidOperationException($"Can't load '{path}'.");
             }
 
-            await transition.Cover();
+            await Play(transition, cover: true);
             scene ??= await Load(path);
             if (!IsInstanceValid(this))
             {
@@ -224,7 +231,15 @@ public partial class SceneManager : Node
             return;
         }
 
-        await transition.Reveal();
+        try
+        {
+            await Play(transition, cover: false);
+        }
+        catch (Exception e)
+        {
+            GD.PushError($"SceneManager: revealing '{path}' failed: {e.Message}");
+        }
+
         if (!IsInstanceValid(this))
         {
             return;
@@ -234,6 +249,40 @@ public partial class SceneManager : Node
         if (error is not null)
         {
             EmitSignal(SignalName.SceneChangeFailed, path, error);
+        }
+
+        EmitSignal(SignalName.SceneChangeFinished, path);
+    }
+
+    /// <summary>
+    /// Covers or reveals, without waiting on a transition that can't finish: one outside the
+    /// tree (e.g. removed with the outgoing scene) is skipped, and one that leaves it part-way
+    /// is abandoned.
+    /// </summary>
+    private static async Task Play(SceneTransition transition, bool cover)
+    {
+        if (!IsInstanceValid(transition) || !transition.IsInsideTree())
+        {
+            return;
+        }
+
+        var left = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnTreeExiting()
+        {
+            left.TrySetResult();
+        }
+
+        transition.TreeExiting += OnTreeExiting;
+        try
+        {
+            await await Task.WhenAny(cover ? transition.Cover() : transition.Reveal(), left.Task);
+        }
+        finally
+        {
+            if (IsInstanceValid(transition))
+            {
+                transition.TreeExiting -= OnTreeExiting;
+            }
         }
     }
 
