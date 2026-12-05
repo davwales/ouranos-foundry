@@ -736,6 +736,34 @@ public class HealthComponentTests
     }
 
     [TestCase]
+    public void Damage_WhenAHandlerDealsTheKillingBlow_EmitsHealthDepletedOnce()
+    {
+        // Arrange
+        var (root, component) = CreateComponent(startingHealth: 30f);
+        component._Ready();
+
+        var depleted = 0;
+        component.HealthDepleted += () => depleted++;
+        component.HealthDecreased += (_, current, _) =>
+        {
+            // An execute threshold: finish off anything left under 25 health.
+            if (current is > 0f and < 25f)
+            {
+                component.Damage(current);
+            }
+        };
+
+        // Act
+        component.Damage(10f);
+
+        // Assert
+        component.IsDead.ShouldBeTrue();
+        depleted.ShouldBe(1);
+
+        root.Free();
+    }
+
+    [TestCase]
     public void Heal_ShouldEmitHealthIncreasedSignal()
     {
         // Arrange
