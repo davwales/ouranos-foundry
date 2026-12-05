@@ -43,7 +43,16 @@ public partial class StatusEffectBar : HBoxContainer
         }
 
         _entries.Clear();
-        MonitorStatusEffectComponent(null);
+        Unsubscribe();
+    }
+
+    public override void _EnterTree()
+    {
+        // _Ready runs only once, so reconnect when the bar is re-added to the tree.
+        if (IsNodeReady())
+        {
+            MonitorStatusEffectComponent(IsInstanceValid(Target) ? Target : null);
+        }
     }
 
     public override void _Process(double delta)
@@ -54,19 +63,19 @@ public partial class StatusEffectBar : HBoxContainer
         }
     }
 
+    /// <summary>
+    /// Shows <paramref name="component"/>'s effects from now on (null: nothing). It becomes
+    /// <c>Target</c>, so the bar reconnects to it after leaving and re-entering the tree.
+    /// </summary>
     public void MonitorStatusEffectComponent(StatusEffectComponent? component)
     {
+        Target = component;
         if (_component == component)
         {
             return;
         }
 
-        if (_component is not null && IsInstanceValid(_component))
-        {
-            _component.EffectApplied -= OnEffectApplied;
-            _component.EffectRemoved -= OnEffectRemoved;
-        }
-
+        Unsubscribe();
         ClearEntries();
         _component = component;
 
@@ -197,6 +206,17 @@ public partial class StatusEffectBar : HBoxContainer
             RemoveChild(entry);
             entry.Free();
         }
+    }
+
+    private void Unsubscribe()
+    {
+        if (_component is not null && IsInstanceValid(_component))
+        {
+            _component.EffectApplied -= OnEffectApplied;
+            _component.EffectRemoved -= OnEffectRemoved;
+        }
+
+        _component = null;
     }
 
     private void ClearEntries()

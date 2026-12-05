@@ -10,12 +10,12 @@ A health component plus interchangeable UI monitors. The component knows nothing
 | `PlayerHealthBar` | Control | HUD bar with a lagging "catch-up" bar. |
 | `HeartsContainer` | HBoxContainer | Zelda-style hearts (`HealthPointsPerHeart`, optional per-heart `HeartVisuals`). |
 | `FloatingHealthBar2D` / `FloatingHealthBar3D` | Node2D / Node3D | Over-head bars that show on damage for `DisplayDuration`. |
-| `GroupedHealthManager` | Control | Party/boss list: one row per registered component (`RegisterComponent`, `UnregisterComponent`). |
+| `GroupedHealthManager` | Control | Party/boss list: one row per registered component (`RegisterComponent`, `UnregisterComponent`). A row is removed while its component or the manager is out of the tree and returns when both are back; freeing a component ends its registration. |
 | `HeartVisualDefinition` | record | Colours/textures for full, half and empty hearts. |
 
 ## Usage
 
-Assign a monitor's `Target` export in the inspector, or call `MonitorHealthComponent(component)` from a parent. Monitors connect in `_Ready` and disconnect in `_ExitTree`; the shared `Utils/HealthMonitorConnection` handles the subscription bookkeeping.
+Assign a monitor's `Target` export in the inspector, or call `MonitorHealthComponent(component)` from a parent. `MonitorHealthComponent` also sets `Target`, and `MonitorHealthComponent(null)` stops monitoring. Monitors disconnect when they leave the tree and reconnect to `Target` when they come back, so pooling an enemy or reparenting a HUD keeps its bars live; the shared `Utils/HealthMonitorConnection` handles the subscription bookkeeping.
 
 ## Semantics
 

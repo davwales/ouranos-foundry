@@ -31,7 +31,7 @@ effects.EffectTicked += effect =>
 var damage = effects.HasEffect("rage") ? baseDamage * 2 : baseDamage;
 ```
 
-For a buff bar, add a `StatusEffectBar` and set its `Target` to the component, or call `MonitorStatusEffectComponent(component)`.
+For a buff bar, add a `StatusEffectBar` and set its `Target` to the component, or call `MonitorStatusEffectComponent(component)`, which also sets `Target`. The bar reconnects to `Target` when it leaves and re-enters the tree.
 
 From GDScript, connect to the same signals and call the same methods, e.g. `effects.ApplyEffect(poison, null)`. GDScript has to pass every argument, because C# default arguments aren't exposed to it.
 

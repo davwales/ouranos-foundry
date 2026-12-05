@@ -55,24 +55,23 @@ internal sealed class HealthMonitorConnection
 
     public void Disconnect()
     {
-        if (_component is null)
+        // A freed component took its connections with it.
+        if (_component is not null && GodotObject.IsInstanceValid(_component))
         {
-            return;
-        }
+            if (_healthChangedHandler is not null)
+            {
+                _component.HealthChanged -= _healthChangedHandler;
+            }
 
-        if (_healthChangedHandler is not null)
-        {
-            _component.HealthChanged -= _healthChangedHandler;
-        }
+            if (_healthDecreasedHandler is not null)
+            {
+                _component.HealthDecreased -= _healthDecreasedHandler;
+            }
 
-        if (_healthDecreasedHandler is not null)
-        {
-            _component.HealthDecreased -= _healthDecreasedHandler;
-        }
-
-        if (_maxHealthChangedHandler is not null)
-        {
-            _component.MaxHealthChanged -= _maxHealthChangedHandler;
+            if (_maxHealthChangedHandler is not null)
+            {
+                _component.MaxHealthChanged -= _maxHealthChangedHandler;
+            }
         }
 
         _component = null;

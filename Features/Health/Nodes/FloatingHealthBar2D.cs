@@ -46,8 +46,22 @@ public partial class FloatingHealthBar2D : Node2D
         }
     }
 
+    public override void _EnterTree()
+    {
+        // _Ready runs only once, so reconnect when the monitor is re-added to the tree.
+        if (IsNodeReady())
+        {
+            MonitorHealthComponent(IsInstanceValid(Target) ? Target : null);
+        }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="healthNode"/> from now on (null: nothing). It becomes
+    /// <c>Target</c>, so the monitor reconnects to it after leaving and re-entering the tree.
+    /// </summary>
     public void MonitorHealthComponent(HealthComponent? healthNode)
     {
+        Target = healthNode;
         _connection.Monitor(healthNode, OnHealthChanged, OnHealthDecreased, OnMaxHealthChanged);
 
         var component = _connection.Component;
