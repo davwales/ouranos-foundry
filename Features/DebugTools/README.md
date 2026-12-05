@@ -1,12 +1,12 @@
 # DebugTools
 
-An in-game developer console and a watch overlay. Commands and watched values are registered in Core (`DebugCommands`, `DebugWatches`; see [Core](../../Core/README.md#debug-commands)), so any code can add them, including Core and other features, and this feature is the UI that runs and shows them. Both nodes remove themselves from release builds by default.
+An in-game developer console and a watch overlay. Commands and watched values are registered in Core (`DebugCommands`, `DebugWatches`; see [Core](../../Core/README.md#debug-commands)), so any code can add them, including Core and other features, and this feature is the UI that runs and shows them. Both nodes switch themselves off in release builds by default.
 
 ## Pieces
 
 | Type | Kind | Role |
 |------|------|------|
-| `DebugConsole` | CanvasLayer | The autoload. Opens with `ToggleKey` (backtick by default) or `ToggleAction`. Runs commands with history (Up/Down) and Tab completion. Built-ins: `help [command]`, `clear`, `timescale [scale]`. `Submit`, `Print`, `PrintError`, `Clear`, `Open`/`Close`/`Toggle`, `Register(name, description, callable)` for GDScript. Signal `Toggled(open)`. |
+| `DebugConsole` | CanvasLayer | The autoload. Opens with `ToggleKey` (backtick by default) or `ToggleAction`. Runs commands with history (Up/Down) and Tab completion. Built-ins: `help [command]`, `clear`, `timescale [scale]`. `Submit`, `Print`, `PrintError`, `Clear`, `Open`/`Close`/`Toggle`, `Register(name, description, callable)` for GDScript, `IsEnabled`. Signal `Toggled(open)`. |
 | `DebugOverlay` | PanelContainer | A corner panel with every watched value, plus FPS, frame time, draw calls, memory and node count when the `fps` toggle is on. The console creates one, or uses a child overlay. |
 | `CommandHistory` | C# class | The console's line history: `Add`, `Previous(current)`, `Next()`, capped at `Capacity`. |
 
@@ -57,7 +57,7 @@ func get_gold() -> int:
 - **Completion.** Tab completes command names, and also the values an argument accepts: `on`/`off` for bools and toggles, and enum names. A single match is filled in. With several matches, Tab fills in what they share, and a second Tab lists them.
 - **History** keeps the last `MaxHistory` lines (default 50), skipping blanks and immediate repeats. Walking down past the newest line restores what you were typing.
 - **Output** keeps the last `MaxLines` lines (default 500). Errors are red.
-- **Release builds.** In an export without the debug flag (`OS.IsDebugBuild()` is false), `DebugConsole` and `DebugOverlay` free themselves on ready unless `EnabledInRelease` is set, and the console scans no attributes. Registering commands and watches still works and costs only a list entry, so game code needs no `#if`. Nothing calls the handlers or getters without a console or overlay.
+- **Release builds.** In an export without the debug flag (`OS.IsDebugBuild()` is false), `DebugConsole` and `DebugOverlay` are switched off unless `EnabledInRelease` is set: they stay in the tree, hidden and inert, with `IsEnabled` false. The console builds no UI, ignores its toggle key, runs no commands (`Open` and `Submit` do nothing) and scans no attributes; the overlay reads no values. So `Console.Register(...)` and `Console.Overlay.Watch(...)` keep working in the exported game, registering still costs only a list entry, and game code needs no `#if`. Nothing calls the handlers or getters. `EnabledInRelease` on the console also enables its overlay.
 - **Overlay.** It refreshes every `UpdateInterval` seconds (default 0.25), not every frame, and hides itself while it has nothing to show. The `fps` and `watches` toggles switch its two blocks, and `ShowPerformance`/`ShowWatches` set their initial state.
 
 ## Extending

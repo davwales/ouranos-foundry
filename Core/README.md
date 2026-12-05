@@ -23,7 +23,7 @@ A generic state machine for movement profiles, AI, menus, game flow and so on. I
 |------|------|------|
 | `StateMachine` | Node | Runs one `State` child at a time. Forwards `_Process`, `_PhysicsProcess` and `_UnhandledInput` to the current state. Emits `StateChanged(from, to)`. |
 | `State` | Node | One state; its node name is the state name. Lifecycle: `Enter`, `Exit`, `Process`, `PhysicsProcess`, `HandleInput`. Emits `Entered`, `Exited` and `TransitionRequested`. |
-| `StateDebugLabel` / `StateDebugLabel3D` | Label / Label3D | Shows the monitored machine's current state (`Prefix` + name). The `state_labels` debug command hides or shows them all. |
+| `StateDebugLabel` / `StateDebugLabel3D` | Label / Label3D | Shows the monitored machine's current state (`Prefix` + name). The `state_labels` debug command hides or shows them all. Hidden in release builds unless `EnabledInRelease` is set. |
 | `StateMachine<TState>` | C# class | Engine-free machine keyed by any value, usually an enum. |
 
 ### Usage
