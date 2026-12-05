@@ -1,6 +1,7 @@
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.DebugTools.Nodes;
 using Shouldly;
 
@@ -15,6 +16,30 @@ public class DebugOverlayTests
         var overlay = new DebugOverlay();
         ((SceneTree)Engine.GetMainLoop()).Root.AddChild(overlay);
         return overlay;
+    }
+
+    [TestCase]
+    public void Ready_InAReleaseBuild_StaysHiddenAndReadsNothing()
+    {
+        // Arrange
+        DebugBuild.Override = false;
+        var reads = 0;
+
+        // Act
+        var overlay = CreateOverlay();
+        DebugWatches.Watch(overlay, "dot_release", () => reads++);
+        overlay.Refresh();
+
+        // Assert
+        overlay.IsQueuedForDeletion().ShouldBeFalse();
+        overlay.IsEnabled.ShouldBeFalse();
+        overlay.Visible.ShouldBeFalse();
+        overlay.IsProcessing().ShouldBeFalse();
+        reads.ShouldBe(0);
+        DebugCommands.Has(DebugOverlay.WatchesToggle).ShouldBeFalse();
+
+        overlay.Free();
+        DebugBuild.Override = null;
     }
 
     [TestCase]

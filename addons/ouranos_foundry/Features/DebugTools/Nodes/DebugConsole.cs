@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.DebugTools.Utils;
 
 namespace Ouranos.Foundry.Features.DebugTools.Nodes;
@@ -14,8 +15,9 @@ namespace Ouranos.Foundry.Features.DebugTools.Nodes;
 /// An in-game command console for every <see cref="DebugCommands"/> command: toggle it with
 /// <c>ToggleKey</c> (backtick by default), type a command, Enter runs it. Up/Down walk the
 /// history and Tab completes. Use it as an autoload. It uses a child
-/// <see cref="DebugOverlay"/> or creates one, and removes itself (and the overlay) from
-/// release builds unless <c>EnabledInRelease</c> is set.
+/// <see cref="DebugOverlay"/> or creates one. In release builds, unless
+/// <c>EnabledInRelease</c> is set, it and the overlay stay in the tree hidden and inert, so
+/// game code can keep calling them.
 /// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
@@ -64,6 +66,12 @@ public partial class DebugConsole : CanvasLayer
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>
+    /// False in a release build without <c>EnabledInRelease</c>. The console then never opens,
+    /// runs no commands and builds no UI, and its methods do nothing.
+    /// </summary>
+    public bool IsEnabled => DebugBuild.IsDebug || EnabledInRelease;
+
     /// <summary>The panel holding the output and the input line. Restyle it from a subclass.</summary>
     protected PanelContainer? Panel { get; private set; }
 
@@ -81,22 +89,23 @@ public partial class DebugConsole : CanvasLayer
 
     public override void _Ready()
     {
-        if (!OS.IsDebugBuild() && !EnabledInRelease)
-        {
-            QueueFree();
-            return;
-        }
-
-        Layer = 128;
-        ProcessMode = ProcessModeEnum.Always;
-        _history = new CommandHistory(MaxHistory);
-
         Overlay = GetChildren().OfType<DebugOverlay>().FirstOrDefault();
         if (Overlay is null)
         {
             Overlay = new DebugOverlay { Name = "Overlay" };
             AddChild(Overlay);
         }
+
+        if (!IsEnabled)
+        {
+            Visible = false;
+            SetProcessInput(false);
+            return;
+        }
+
+        Layer = 128;
+        ProcessMode = ProcessModeEnum.Always;
+        _history = new CommandHistory(MaxHistory);
 
         BuildUi();
         MoveChild(Overlay, -1);
@@ -108,7 +117,7 @@ public partial class DebugConsole : CanvasLayer
 
     public override void _EnterTree()
     {
-        if (IsNodeReady())
+        if (IsNodeReady() && IsEnabled)
         {
             RegisterCommands();
             ConnectInput();
@@ -177,7 +186,7 @@ public partial class DebugConsole : CanvasLayer
     {
         line = line.Trim();
         Input?.Clear();
-        if (line.Length == 0)
+        if (line.Length == 0 || !IsEnabled)
         {
             return;
         }
@@ -382,6 +391,11 @@ public partial class DebugConsole : CanvasLayer
 
     private void SetOpen(bool open)
     {
+        if (open && !IsEnabled)
+        {
+            return;
+        }
+
         var changed = IsOpen != open;
         IsOpen = open;
         Panel?.Visible = open;

@@ -3,6 +3,7 @@ using System.Linq;
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.DebugTools.Nodes;
 using Shouldly;
 
@@ -38,6 +39,62 @@ public class DebugConsoleTests
 
         console.Free();
         DebugCommands.Has("help").ShouldBeFalse();
+    }
+
+    [TestCase]
+    public void Ready_InAReleaseBuild_StaysInTheTreeHiddenAndInert()
+    {
+        // Arrange
+        DebugBuild.Override = false;
+        var runs = 0;
+        using var command = DebugCommands.Register("dbc_release", "", () => runs++);
+
+        // Act
+        var console = CreateConsole();
+        console.Open();
+        console.Submit("dbc_release");
+        console.Overlay?.Watch("dbc_release_watch", Callable.From(() => 1));
+
+        // Assert
+        console.IsQueuedForDeletion().ShouldBeFalse();
+        console.IsEnabled.ShouldBeFalse();
+        console.Visible.ShouldBeFalse();
+        console.IsOpen.ShouldBeFalse();
+        console.IsProcessingInput().ShouldBeFalse();
+        console.GetNodeOrNull("Panel").ShouldBeNull();
+        console.Overlay.ShouldNotBeNull();
+        console.Overlay.Visible.ShouldBeFalse();
+        console.Overlay.IsProcessing().ShouldBeFalse();
+        runs.ShouldBe(0);
+        DebugCommands.Has("help").ShouldBeFalse();
+        DebugCommands.Has(DebugOverlay.PerformanceToggle).ShouldBeFalse();
+
+        console.Overlay.Unwatch("dbc_release_watch");
+        console.Free();
+        DebugBuild.Override = null;
+    }
+
+    [TestCase]
+    public void Ready_InAReleaseBuildWithEnabledInRelease_EnablesTheConsoleAndItsOverlay()
+    {
+        // Arrange
+        DebugBuild.Override = false;
+        var console = new DebugConsole().With(DebugConsole.PropertyName.EnabledInRelease, true);
+
+        // Act
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(console);
+        console.Open();
+
+        // Assert
+        console.IsEnabled.ShouldBeTrue();
+        console.IsOpen.ShouldBeTrue();
+        console.Overlay.ShouldNotBeNull();
+        console.Overlay.IsEnabled.ShouldBeTrue();
+        DebugCommands.Has("help").ShouldBeTrue();
+        DebugCommands.Has(DebugOverlay.PerformanceToggle).ShouldBeTrue();
+
+        console.Free();
+        DebugBuild.Override = null;
     }
 
     [TestCase]

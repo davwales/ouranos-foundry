@@ -3,6 +3,7 @@ using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Core.Nodes;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Shouldly;
 
 namespace Ouranos.Foundry.Tests.Core.Types;
@@ -97,6 +98,33 @@ public class DebugCommandsLifetimeTests
 
         a.Free();
         b.Free();
+    }
+
+    [TestCase]
+    public void StateDebugLabels_InAReleaseBuild_AreHiddenUnlessEnabledInRelease()
+    {
+        // Arrange
+        DebugBuild.Override = false;
+        var root = AddToTree(new Node());
+        var label = new StateDebugLabel();
+        var label3D = new StateDebugLabel3D();
+        var kept = new StateDebugLabel().With(StateDebugLabel.PropertyName.EnabledInRelease, true);
+
+        // Act
+        root.AddChild(label);
+        root.AddChild(label3D);
+        var registered = DebugCommands.Has("state_labels");
+        root.AddChild(kept);
+
+        // Assert
+        label.Visible.ShouldBeFalse();
+        label3D.Visible.ShouldBeFalse();
+        registered.ShouldBeFalse();
+        kept.Visible.ShouldBeTrue();
+        kept.Text.ShouldBe("State: (none)");
+
+        root.Free();
+        DebugBuild.Override = null;
     }
 
     [TestCase]
