@@ -33,13 +33,19 @@ public static class HitRules
     }
 
     /// <summary>
-    /// True when the hurtbox is the hitbox's sibling or belongs to one of its ancestors:
-    /// the hurtbox's parent is also an ancestor of the hitbox.
+    /// True when the hurtbox is the hitbox's sibling or belongs to one of its ancestors
+    /// (the hurtbox's parent is also an ancestor of the hitbox), or when it is somewhere
+    /// under the hitbox's explicit <paramref name="source"/>, e.g. a projectile's shooter.
     /// </summary>
-    public static bool IsOwnHurtbox(Node hitbox, Node hurtbox)
+    public static bool IsOwnHurtbox(Node hitbox, Node? source, Node hurtbox)
     {
         var parent = hurtbox.GetParent();
-        return parent is not null && parent.IsAncestorOf(hitbox);
+        if (parent is not null && parent.IsAncestorOf(hitbox))
+        {
+            return true;
+        }
+
+        return GodotObject.IsInstanceValid(source) && source!.IsAncestorOf(hurtbox);
     }
 
     private static bool IsNeutral(StringName? team)

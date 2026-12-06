@@ -28,7 +28,7 @@ hurtbox.HitReceived += hit => health.Damage(hit.Amount, hit.Source as Node);
 sword.Activate(0.15);
 ```
 
-**Projectile.** An always-active hitbox on a moving node, credited to whoever fired it. It isn't a child of the shooter, so its `Team` is what keeps it from hitting them:
+**Projectile.** An always-active hitbox on a moving node, credited to whoever fired it. Setting `Source` also keeps it from hitting the shooter; `Team` keeps it off their allies:
 
 ```csharp
 hitbox.SetSource(shooter);
@@ -74,9 +74,9 @@ From GDScript, connect to the same signals and call the same methods. GDScript h
 ## Semantics
 
 - **Teams.** A hit can land when the two teams differ or either is empty. An empty team is neutral: it hits, and is hit by, everyone.
-- **No self-hits.** A hitbox never hits a hurtbox that is its sibling or that belongs to one of its ancestors: one whose parent is also an ancestor of the hitbox. `Player/Sword` and `Player/Pivot/Sword` never hit `Player/Hurtbox`, whether the player is its own scene or drawn inline in the level, while `Level/Spikes` and `Level/Enemy/Sword` do. The one consequence: a loose hurtbox directly under a node (say the level root) counts as "self" for every hitbox nested anywhere in that node. Give such a hurtbox its own parent node, or override `CanHit`.
-- **Everything else is decided by teams.** A hurtbox nested deeper than the hitbox's own ancestors (`Player/Shield/Hurtbox` against `Player/Sword`), or a projectile against the character that fired it, is hit unless the teams match.
-- **`Source`** is credit only and plays no part in who can be hit: the `Source` export if set, otherwise the hitbox's `Owner` (the root of the scene it was saved in), otherwise the hitbox itself. It can be freed by the time you read it later, so check `IsInstanceValid`.
+- **No self-hits.** A hitbox never hits a hurtbox that is its sibling or that belongs to one of its ancestors: one whose parent is also an ancestor of the hitbox. `Player/Sword` and `Player/Pivot/Sword` never hit `Player/Hurtbox`, whether the player is its own scene or drawn inline in the level, while `Level/Spikes` and `Level/Enemy/Sword` do. The one consequence: a loose hurtbox directly under a node (say the level root) counts as "self" for every hitbox nested anywhere in that node. Give such a hurtbox its own parent node, or override `CanHit`. A hitbox with a `Source` set (a projectile's shooter) also never hits a hurtbox anywhere under that node.
+- **Everything else is decided by teams.** A hurtbox nested deeper than the hitbox's own ancestors (`Player/Shield/Hurtbox` against `Player/Sword`) is hit unless the teams match.
+- **`Source`** is who gets credit for the hit: the `Source` export if set, otherwise the hitbox's `Owner` (the root of the scene it was saved in), otherwise the hitbox itself. It can be freed by the time you read it later, so check `IsInstanceValid`.
 - **Once per activation.** A hitbox hits each hurtbox once, until `Activate` starts a fresh swing. With `RehitInterval > 0` it hits a hurtbox again every that many seconds instead, timed per hurtbox. `Activate` on an active hitbox restarts it.
 - **`TryHit` order:** active → not hit yet (or the rehit interval has passed) → `CanHit` → `CreateHit` → `Hurtbox.ReceiveHit` → recorded → `HitLanded`. `HitReceived` therefore fires before `HitLanded`, with the same `HitData`.
 - **Rejected hits aren't recorded.** A hit the hurtbox refuses (invulnerable, blocked) doesn't use up the activation, so a hitbox that is still there lands as soon as the window ends.

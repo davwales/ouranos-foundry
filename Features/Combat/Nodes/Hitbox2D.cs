@@ -139,12 +139,13 @@ public partial class Hitbox2D : Area2D
     }
 
     /// <summary>
-    /// By default: the teams differ (or either is empty), and the hurtbox isn't the
-    /// hitbox's sibling or the hurtbox of one of its ancestors. Override for friendly fire, immunities or line-of-sight checks.
+    /// By default: the teams differ (or either is empty) and the hurtbox isn't the
+    /// attacker's own. Override for friendly fire, immunities or line-of-sight checks.
     /// </summary>
     protected virtual bool CanHit(Hurtbox2D hurtbox)
     {
-        return HitRules.TeamsAllowHit(Team, hurtbox.Team) && !HitRules.IsOwnHurtbox(this, hurtbox);
+        return HitRules.TeamsAllowHit(Team, hurtbox.Team)
+            && !HitRules.IsOwnHurtbox(this, Source, hurtbox);
     }
 
     /// <summary>
