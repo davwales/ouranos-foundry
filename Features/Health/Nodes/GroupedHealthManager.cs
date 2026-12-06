@@ -34,6 +34,10 @@ public partial class GroupedHealthManager : Control
     public HealthComponent? Target { get; private set; }
 
     private readonly Dictionary<HealthComponent, BarEntry> _entries = [];
+
+    // Every registered component, in order. A row exists only while both the manager and
+    // the component are in the tree; the registration outlives it.
+    private readonly List<(HealthComponent Component, string? Label)> _registered = [];
     private VBoxContainer? _container;
 
     public override void _Ready()
@@ -63,7 +67,54 @@ public partial class GroupedHealthManager : Control
         RegisterComponent(healthNode);
     }
 
+    public override void _EnterTree()
+    {
+        // _Ready runs only once, so bring the rows back when the manager is re-added.
+        if (IsNodeReady())
+        {
+            RestoreRows();
+        }
+    }
+
+    /// <summary>
+    /// Adds a row for <paramref name="component"/>. The row is removed while the component
+    /// or the manager is out of the tree and returns when both are back (pooling, a
+    /// reparented HUD). The registration lasts until <c>UnregisterComponent</c> or the
+    /// component is freed.
+    /// </summary>
     public void RegisterComponent(HealthComponent component, string? label = null)
+    {
+        _registered.RemoveAll(entry => !IsInstanceValid(entry.Component));
+        if (!_registered.Exists(entry => entry.Component == component))
+        {
+            _registered.Add((component, label));
+            component.Connect(Node.SignalName.TreeEntered, RestoreRowsCallable);
+        }
+
+        ShowRow(component, label);
+    }
+
+    // Bound to this node, so Godot drops the connection when either side is freed.
+    private Callable RestoreRowsCallable => new(this, MethodName.RestoreRows);
+
+    private void RestoreRows()
+    {
+        if (!IsInsideTree())
+        {
+            return;
+        }
+
+        _registered.RemoveAll(entry => !IsInstanceValid(entry.Component));
+        foreach (var (component, label) in _registered)
+        {
+            if (component.IsInsideTree())
+            {
+                ShowRow(component, label);
+            }
+        }
+    }
+
+    private void ShowRow(HealthComponent component, string? label)
     {
         if (_entries.ContainsKey(component))
         {
@@ -82,7 +133,7 @@ public partial class GroupedHealthManager : Control
             max => OnComponentMaxHealthChanged(component, max)
         );
 
-        Action treeHandler = () => UnregisterComponent(component);
+        Action treeHandler = () => HideRow(component);
         var treeCallable = Callable.From(treeHandler);
         component.Connect(Node.SignalName.TreeExiting, treeCallable);
 
@@ -130,6 +181,16 @@ public partial class GroupedHealthManager : Control
 
     public void UnregisterComponent(HealthComponent component)
     {
+        if (_registered.RemoveAll(entry => entry.Component == component) > 0)
+        {
+            component.Disconnect(Node.SignalName.TreeEntered, RestoreRowsCallable);
+        }
+
+        HideRow(component);
+    }
+
+    private void HideRow(HealthComponent component)
+    {
         if (!_entries.TryGetValue(component, out var entry))
         {
             return;
@@ -145,10 +206,9 @@ public partial class GroupedHealthManager : Control
 
     public override void _ExitTree()
     {
-        var components = _entries.Keys.ToList();
-        foreach (var component in components)
+        foreach (var component in _entries.Keys.ToList())
         {
-            UnregisterComponent(component);
+            HideRow(component);
         }
     }
 
