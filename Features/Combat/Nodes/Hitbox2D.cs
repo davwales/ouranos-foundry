@@ -53,7 +53,7 @@ public partial class Hitbox2D : Area2D
 
     public Hitbox2D()
     {
-        // A default rather than a rule: a scene that saves another value still wins.
+        // Set once here rather than enforced in _Ready, so game code can turn it back on.
         Monitorable = false;
     }
 

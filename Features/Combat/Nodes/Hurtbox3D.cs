@@ -39,7 +39,7 @@ public partial class Hurtbox3D : Area3D
 
     public Hurtbox3D()
     {
-        // A default rather than a rule: a scene that saves another value still wins.
+        // Set once here rather than enforced in _Ready, so game code can turn it back on.
         Monitoring = false;
     }
 
