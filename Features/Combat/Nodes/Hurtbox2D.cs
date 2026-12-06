@@ -37,12 +37,6 @@ public partial class Hurtbox2D : Area2D
 
     private readonly InvulnerabilityWindow _invulnerability = new();
 
-    public Hurtbox2D()
-    {
-        // Set once here rather than enforced in _Ready, so game code can turn it back on.
-        Monitoring = false;
-    }
-
     public bool IsInvulnerable => _invulnerability.IsActive;
 
     public override void _Ready()

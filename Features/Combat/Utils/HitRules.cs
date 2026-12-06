@@ -5,7 +5,7 @@ using Godot;
 namespace Ouranos.Foundry.Features.Combat.Utils;
 
 /// <summary>
-/// The default rules for who may hit whom, shared by the 2D and 3D hitboxes.
+/// The default rules for who may hit whom and who gets the credit, shared by the 2D and 3D hitboxes.
 /// </summary>
 public static class HitRules
 {
@@ -33,13 +33,13 @@ public static class HitRules
     }
 
     /// <summary>
-    /// True when the hurtbox's <c>Owner</c> is the hitbox's <c>Owner</c> or the hit's
-    /// <paramref name="source"/>. A hurtbox without an owner belongs to nobody.
+    /// True when the hurtbox is the hitbox's sibling or belongs to one of its ancestors:
+    /// the hurtbox's parent is also an ancestor of the hitbox.
     /// </summary>
-    public static bool IsSameEntity(Node hitbox, GodotObject source, Node hurtbox)
+    public static bool IsOwnHurtbox(Node hitbox, Node hurtbox)
     {
-        var entity = hurtbox.Owner;
-        return entity is not null && (entity == hitbox.Owner || entity == source);
+        var parent = hurtbox.GetParent();
+        return parent is not null && parent.IsAncestorOf(hitbox);
     }
 
     private static bool IsNeutral(StringName? team)

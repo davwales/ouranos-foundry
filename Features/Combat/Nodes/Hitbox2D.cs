@@ -51,12 +51,6 @@ public partial class Hitbox2D : Area2D
 
     private readonly HitTracker<Hurtbox2D> _tracker = new();
 
-    public Hitbox2D()
-    {
-        // Set once here rather than enforced in _Ready, so game code can turn it back on.
-        Monitorable = false;
-    }
-
     public bool IsActive => _tracker.IsActive;
 
     public override void _Ready()
@@ -145,13 +139,12 @@ public partial class Hitbox2D : Area2D
     }
 
     /// <summary>
-    /// By default: the teams differ (or either is empty) and the hurtbox doesn't belong
-    /// to the attacker. Override for friendly fire, immunities or line-of-sight checks.
+    /// By default: the teams differ (or either is empty), and the hurtbox isn't the
+    /// hitbox's sibling or the hurtbox of one of its ancestors. Override for friendly fire, immunities or line-of-sight checks.
     /// </summary>
     protected virtual bool CanHit(Hurtbox2D hurtbox)
     {
-        return HitRules.TeamsAllowHit(Team, hurtbox.Team)
-            && !HitRules.IsSameEntity(this, HitRules.ResolveSource(this, Source), hurtbox);
+        return HitRules.TeamsAllowHit(Team, hurtbox.Team) && !HitRules.IsOwnHurtbox(this, hurtbox);
     }
 
     /// <summary>

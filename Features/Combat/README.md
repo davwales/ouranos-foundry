@@ -20,8 +20,7 @@ hurtbox.HitReceived += hit => health.Damage(hit.Amount, hit.Source as Node);
 ## Usage
 
 1. Give anything that can be hit a `Hurtbox2D`/`3D` with a collision shape, and connect `HitReceived` to whatever takes the damage (the line above).
-2. Give anything that hits a `Hitbox2D`/`3D` with a collision shape. Set `Damage`, and the same `Team` on a character's hitboxes and hurtbox so allies don't hit each other.
-3. Save each character (or projectile, or hazard) as its own scene. That is how a hitbox knows whose it is: see the self-hit rule below.
+2. Give anything that hits a `Hitbox2D`/`3D` with a collision shape, somewhere under the same character node as its hurtbox. Set `Damage`, and the same `Team` on a character's hitboxes and hurtbox so allies don't hit each other.
 
 **Melee swing.** Untick `StartActive` and activate the hitbox for the length of the swing. It hits each target once per swing:
 
@@ -29,7 +28,7 @@ hurtbox.HitReceived += hit => health.Damage(hit.Amount, hit.Source as Node);
 sword.Activate(0.15);
 ```
 
-**Projectile.** An always-active hitbox on a moving node, credited to whoever fired it:
+**Projectile.** An always-active hitbox on a moving node, credited to whoever fired it. It isn't a child of the shooter, so its `Team` is what keeps it from hitting them:
 
 ```csharp
 hitbox.SetSource(shooter);
@@ -75,10 +74,9 @@ From GDScript, connect to the same signals and call the same methods. GDScript h
 ## Semantics
 
 - **Teams.** A hit can land when the two teams differ or either is empty. An empty team is neutral: it hits, and is hit by, everyone.
-- **No self-hits.** A hitbox never hits a hurtbox with the same `Owner`, or one whose `Owner` is the hit's `Source`. A node's `Owner` is the root of the scene it was saved in, so a character saved as its own scene can't hit itself, and a projectile can't hit the shooter set as its `Source`. Two things to know:
-  - Hitboxes and hurtboxes built inline in *one* scene share an owner and never hit each other. Save them as separate scenes, or override `CanHit`.
-  - Nodes created in code have no owner, so only the team rule applies to them.
-- **`Source`** is who gets credit: the `Source` export if set, otherwise the hitbox's `Owner`, otherwise the hitbox itself. It can be freed by the time you read it later, so check `IsInstanceValid`.
+- **No self-hits.** A hitbox never hits a hurtbox that is its sibling or that belongs to one of its ancestors: one whose parent is also an ancestor of the hitbox. `Player/Sword` and `Player/Pivot/Sword` never hit `Player/Hurtbox`, whether the player is its own scene or drawn inline in the level, while `Level/Spikes` and `Level/Enemy/Sword` do. The one consequence: a loose hurtbox directly under a node (say the level root) counts as "self" for every hitbox nested anywhere in that node. Give such a hurtbox its own parent node, or override `CanHit`.
+- **Everything else is decided by teams.** A hurtbox nested deeper than the hitbox's own ancestors (`Player/Shield/Hurtbox` against `Player/Sword`), or a projectile against the character that fired it, is hit unless the teams match.
+- **`Source`** is credit only and plays no part in who can be hit: the `Source` export if set, otherwise the hitbox's `Owner` (the root of the scene it was saved in), otherwise the hitbox itself. It can be freed by the time you read it later, so check `IsInstanceValid`.
 - **Once per activation.** A hitbox hits each hurtbox once, until `Activate` starts a fresh swing. With `RehitInterval > 0` it hits a hurtbox again every that many seconds instead, timed per hurtbox. `Activate` on an active hitbox restarts it.
 - **`TryHit` order:** active → not hit yet (or the rehit interval has passed) → `CanHit` → `CreateHit` → `Hurtbox.ReceiveHit` → recorded → `HitLanded`. `HitReceived` therefore fires before `HitLanded`, with the same `HitData`.
 - **Rejected hits aren't recorded.** A hit the hurtbox refuses (invulnerable, blocked) doesn't use up the activation, so a hitbox that is still there lands as soon as the window ends.
@@ -86,7 +84,7 @@ From GDScript, connect to the same signals and call the same methods. GDScript h
 - **Detection is polled every physics frame,** not driven by `area_entered`. That is what lets a hitbox hit something it was already overlapping when activated, re-hit on an interval, and land when a target's invulnerability ends. Durations, rehit intervals and invulnerability count physics time, and pause with the tree. An inactive hitbox and a vulnerable hurtbox don't process at all.
 - **Fast or brief hitboxes.** Overlaps come from the physics engine, so a hitbox must overlap a hurtbox for a physics frame to hit it. Give very fast projectiles a longer shape, or use `TryHit` from a raycast.
 - **Layers and masks** are left at Godot's defaults (layer 1, mask 1), so a pair works as soon as it is in the scene. In a real game, put hurtboxes on a dedicated layer and set the hitboxes' mask to it, so they ignore everything else.
-- **`Monitoring`/`Monitorable`.** A hitbox only needs to monitor and a hurtbox only needs to be monitorable, so their constructors turn the other flag off (`Hitbox.Monitorable`, `Hurtbox.Monitoring`). The inspector doesn't run that constructor and still shows those two ticked; to really turn one on, set it from code, e.g. in a parent's `_Ready`. A hitbox whose `Monitoring` is off detects nothing, but `TryHit` still works.
+- **`Monitoring`/`Monitorable`** are left alone too. A hitbox needs `Monitoring` and a hurtbox needs `Monitorable`, both on by default. Unticking the other one (`Monitorable` on hitboxes, `Monitoring` on hurtboxes) is a small optimisation. A hitbox whose `Monitoring` is off detects nothing, but `TryHit` still works.
 
 ## Extending
 
