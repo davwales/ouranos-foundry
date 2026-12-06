@@ -24,6 +24,7 @@ Assign a monitor's `Target` export in the inspector, or call `MonitorHealthCompo
 - `Damage` is a no-op when dead or invulnerable. `Heal` is a no-op when dead unless `AllowRevival` is set.
 - Both return the **effective** amount applied, after clamping.
 - Signals: `HealthChanged(current, max)`, `HealthIncreased`, `HealthDecreased(amount, current, source)`, `HealthDepleted`, `HealthRestored`, `MaxHealthChanged`.
+- `HealthDepleted` fires once per death, from the `Damage` call that brought health to 0. A `HealthDecreased` or `HealthChanged` handler may call `Damage` again (bleed on hit, an execute threshold) without the death being reported twice.
 
 ## Extending
 
