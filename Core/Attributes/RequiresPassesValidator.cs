@@ -8,7 +8,8 @@ namespace Ouranos.Foundry.Core.Attributes;
 
 /// <summary>
 /// Checks that every <see cref="RequiresPassesAttribute"/> dependency appears
-/// earlier in an ordered pass list.
+/// earlier in an ordered pass list. A subclass satisfies a requirement for its base
+/// pass, and inherits the requirements its base passes declare.
 /// </summary>
 public static class RequiresPassesValidator
 {
@@ -18,26 +19,18 @@ public static class RequiresPassesValidator
     public static IReadOnlyList<string> FindViolations(IEnumerable<Type> orderedPassTypes)
     {
         var violations = new List<string>();
-        var visitedTypes = new HashSet<Type>();
+        var visitedTypes = new List<Type>();
 
         foreach (var passType in orderedPassTypes)
         {
-            var attr =
-                passType
-                    .GetCustomAttributes(typeof(RequiresPassesAttribute), false)
-                    .FirstOrDefault() as RequiresPassesAttribute;
-
-            if (attr is not null)
+            foreach (var required in RequiredBy(passType))
             {
-                foreach (var required in attr.RequiredPasses)
+                if (!visitedTypes.Any(required.IsAssignableFrom))
                 {
-                    if (!visitedTypes.Contains(required))
-                    {
-                        violations.Add(
-                            $"{passType.Name} requires {required.Name} to run before it, "
-                                + $"but {required.Name} was not found earlier in the pipeline."
-                        );
-                    }
+                    violations.Add(
+                        $"{passType.Name} requires {required.Name} to run before it, "
+                            + $"but {required.Name} was not found earlier in the pipeline."
+                    );
                 }
             }
 
@@ -45,5 +38,21 @@ public static class RequiresPassesValidator
         }
 
         return violations;
+    }
+
+    // The attribute replaces rather than merges when inherited, so walk the base types:
+    // a subclass keeps its base pass's requirements and can add its own.
+    private static IEnumerable<Type> RequiredBy(Type passType)
+    {
+        var required = new List<Type>();
+        for (var type = passType; type is not null; type = type.BaseType)
+        {
+            var attr =
+                type.GetCustomAttributes(typeof(RequiresPassesAttribute), false).FirstOrDefault()
+                as RequiresPassesAttribute;
+            required.AddRange(attr?.RequiredPasses ?? []);
+        }
+
+        return required.Distinct();
     }
 }

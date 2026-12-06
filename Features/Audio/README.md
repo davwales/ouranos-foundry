@@ -35,10 +35,10 @@ From GDScript, call the same members and pass every argument, because C# default
 
 ### Saving volumes
 
-`AudioManager` is an `ISaveable` that stores every bus's volume and mute under `SaveKey` (`"audio"`). Volumes are usually settings rather than game state, so give them their own slot instead of adding the manager to the `saveable` group, which would put them in every game save:
+`AudioManager` is an `ISaveable` that stores every bus's volume and mute under `SaveKey` (`"audio"`). Volumes are usually settings rather than game state, so give them their own slot instead of adding the manager to the `saveable` group, which would put them in every game save. Use a second `SaveManager` with `SaveGroup` cleared, so it saves only what you register and never touches game state, and its own `SaveDirectory` (e.g. `user://settings`):
 
 ```csharp
-settings.Register(audio);          // a SaveManager, e.g. with SaveDirectory "user://settings"
+settings.Register(audio);          // a SaveManager with SaveGroup = "" and its own SaveDirectory
 if (settings.HasSave("settings"))
 {
     settings.Load("settings");

@@ -74,7 +74,8 @@ public partial class WorldState : Resource
 
     /// <summary>
     /// Rebuilds lookup dictionaries after modifying Regions, Cities, or Roads lists.
-    /// Must be called after each blueprint pass completes.
+    /// <c>BlueprintPipeline</c> calls it after each pass, so a pass only needs it to read
+    /// its own additions through the lookups.
     /// </summary>
     public void RebuildLookups()
     {
@@ -93,7 +94,8 @@ public partial class WorldState : Resource
 
     /// <summary>
     /// Rebuilds the spatial index mapping chunk coordinates to overlapping entities.
-    /// Must be called after cities and roads have been placed in blueprint passes.
+    /// <c>BlueprintPipeline</c> calls it after each pass; call it yourself after changing
+    /// cities, roads or POIs outside the pipeline.
     /// </summary>
     public void RebuildSpatialIndex()
     {

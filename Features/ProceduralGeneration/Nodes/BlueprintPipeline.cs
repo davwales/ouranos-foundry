@@ -54,7 +54,9 @@ public partial class BlueprintPipeline : Node
     }
 
     /// <summary>
-    /// Runs the passes in child order. Stops at the first failure (a dependency
+    /// Runs the passes in child order and rebuilds <paramref name="world"/>'s lookups and
+    /// spatial index after each one, so a pass sees what the passes before it added and
+    /// chunk generation sees the whole blueprint. Stops at the first failure (a dependency
     /// violation or a pass that throws), emits <c>PassFailed</c> with the exception's
     /// message and returns the failing pass and the exception. Returns null on success.
     /// </summary>
@@ -73,6 +75,8 @@ public partial class BlueprintPipeline : Node
             pass.RunPass(
                 new GenerationContext(config, definitions, world, rng, logLevel, GD.Print)
             );
+            world.RebuildLookups();
+            world.RebuildSpatialIndex();
             EmitSignal(SignalName.PassCompleted, passName);
         });
 

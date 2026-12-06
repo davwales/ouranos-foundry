@@ -36,8 +36,22 @@ public partial class HeartsContainer : HBoxContainer
         CustomMinimumSize = new Vector2(0, 24);
     }
 
+    public override void _EnterTree()
+    {
+        // _Ready runs only once, so reconnect when the monitor is re-added to the tree.
+        if (IsNodeReady())
+        {
+            MonitorHealthComponent(IsInstanceValid(Target) ? Target : null);
+        }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="healthNode"/> from now on (null: nothing). It becomes
+    /// <c>Target</c>, so the monitor reconnects to it after leaving and re-entering the tree.
+    /// </summary>
     public void MonitorHealthComponent(HealthComponent? healthNode)
     {
+        Target = healthNode;
         _connection.Monitor(healthNode, OnHealthChanged, null, OnMaxHealthChanged);
 
         var component = _connection.Component;

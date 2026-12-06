@@ -141,11 +141,15 @@ public partial class HealthComponent : Node, ISaveable
         var effective = Mathf.Min(amount, _currentHealth);
         _currentHealth -= effective;
 
+        // Decided before the signals below: a handler that deals the killing blow emits
+        // HealthDepleted from its own Damage call, and this one must not repeat it.
+        var depleted = _currentHealth <= 0.0f;
+
         var sourceVariant = source != null ? (Variant)source : default;
         EmitSignal(SignalName.HealthDecreased, effective, _currentHealth, sourceVariant);
         EmitSignal(SignalName.HealthChanged, _currentHealth, max);
 
-        if (_currentHealth <= 0.0f)
+        if (depleted)
         {
             EmitSignal(SignalName.HealthDepleted);
         }

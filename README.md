@@ -4,7 +4,10 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 
 | Feature | Summary |
 |---------|---------|
+| [Abilities](Features/Abilities/README.md) | Abilities with costs, charges and cooldowns, an ability bar and a standalone cooldown node |
 | [Audio](Features/Audio/README.md) | Pooled sound effects with polyphony limits, crossfading music and playlists, saved bus volumes |
+| [CharacterControllers](Features/CharacterControllers/README.md) | 2D character controller with swappable movement profiles (vector, kinetic, grid, rail, platformer) and an input abstraction |
+| [DebugTools](Features/DebugTools/README.md) | In-game console with typed commands, history and completion, shared toggles and a watch overlay |
 | [Dialogue](Features/Dialogue/README.md) | Branching dialogue in a Yarn-style script, with a runner, variables and conditions, and a typewriter dialogue box |
 | [Health](Features/Health/README.md) | Health component with HUD bar, hearts, floating and grouped UI monitors |
 | [LootTables](Features/LootTables/README.md) | Weighted, deterministic, nestable loot tables as Godot resources |
@@ -15,6 +18,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 | [StateMachine](Core/README.md#state-machine) (Core) | `StateMachine`/`State` nodes, debug labels and a pure C# `StateMachine<TState>` |
 | [Stats](Core/README.md#stats) (Core) | `StatBlock` with base values, ordered add/percent/multiply/override modifiers by source, and clamping |
 | [EventBus](Core/README.md#event-bus) (Core) | Typed, global publish/subscribe with node-owned subscriptions and a GDScript signal bridge |
+| [DebugCommands](Core/README.md#debug-commands) (Core) | Global registries of debug commands, toggles and watches that any code can add to |
 
 ## Requirements
 
