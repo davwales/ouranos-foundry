@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 
 namespace Ouranos.Foundry.Features.DebugTools.Nodes;
 
@@ -12,7 +13,8 @@ namespace Ouranos.Foundry.Features.DebugTools.Nodes;
 /// A corner panel showing every <see cref="DebugWatches"/> value and, when the <c>fps</c>
 /// toggle is on, FPS, frame time, draw calls, memory and node count. A <c>DebugConsole</c>
 /// creates one; add your own to use it without the console. Hidden while it has nothing to
-/// show, and removed from release builds unless <c>EnabledInRelease</c>.
+/// show. In release builds it stays hidden and reads nothing, unless <c>EnabledInRelease</c>
+/// is set or it belongs to a console that is enabled.
 /// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
@@ -39,14 +41,20 @@ public partial class DebugOverlay : PanelContainer
     private Label? _label;
     private double _sinceRefresh;
 
+    /// <summary>False in a release build, unless <c>EnabledInRelease</c> is set here or on
+    /// the parent console.</summary>
+    public bool IsEnabled =>
+        DebugBuild.IsDebug || EnabledInRelease || GetParent() is DebugConsole { IsEnabled: true };
+
     /// <summary>The text currently shown.</summary>
     public string Text => _label?.Text ?? "";
 
     public override void _Ready()
     {
-        if (!OS.IsDebugBuild() && !EnabledInRelease)
+        if (!IsEnabled)
         {
-            QueueFree();
+            Visible = false;
+            SetProcess(false);
             return;
         }
 
@@ -82,7 +90,7 @@ public partial class DebugOverlay : PanelContainer
 
     public override void _EnterTree()
     {
-        if (IsNodeReady())
+        if (IsNodeReady() && IsEnabled)
         {
             RegisterToggles();
         }
