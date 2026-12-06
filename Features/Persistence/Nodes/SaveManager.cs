@@ -13,7 +13,8 @@ namespace Ouranos.Foundry.Features.Persistence.Nodes;
 
 /// <summary>
 /// Writes every <c>ISaveable</c> into a named save slot and restores them from it. Saveables
-/// are the nodes in <c>SaveGroup</c> plus any object passed to <c>Register</c>. A slot is one
+/// are the nodes in <c>SaveGroup</c> (none when it is empty) plus any object passed to
+/// <c>Register</c>. A slot is one
 /// file under <c>SaveDirectory</c>, written atomically (temp file, then rename), with a
 /// versioned header; older saves go through <c>Migrate</c> before they are loaded.
 /// <para>
@@ -45,7 +46,11 @@ public partial class SaveManager : Node
     [Export]
     public string FileExtension { get; private set; } = "json";
 
-    /// <summary>Nodes in this group that implement <c>ISaveable</c> are saved and loaded.</summary>
+    /// <summary>
+    /// Nodes in this group that implement <c>ISaveable</c> are saved and loaded. Empty: only
+    /// what is passed to <c>Register</c>, for a manager with a narrower job than the game
+    /// save, such as a settings file.
+    /// </summary>
     [Export]
     public string SaveGroup { get; private set; } = DefaultSaveGroup;
 
@@ -346,7 +351,7 @@ public partial class SaveManager : Node
     private List<(string Key, ISaveable Saveable)> CollectSaveables()
     {
         var saveables = _registered.ToList();
-        if (IsInsideTree())
+        if (IsInsideTree() && !string.IsNullOrEmpty(SaveGroup))
         {
             foreach (var node in GetTree().GetNodesInGroup(SaveGroup))
             {
