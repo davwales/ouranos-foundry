@@ -103,7 +103,7 @@ public partial class FloatingHealthBar2D : Node2D
         UpdateFill(current, max);
     }
 
-    private void OnHealthDecreased(float amount, float current, Node? source)
+    private void OnHealthDecreased(float amount, float current)
     {
         Modulate = Colors.White;
         Visible = true;
