@@ -1,11 +1,11 @@
 #nullable enable
 
-namespace Ouranos.Foundry.Features.StatusEffects.Types;
+namespace Ouranos.Foundry.Core.Types;
 
 /// <summary>
-/// What advances a <c>StatusEffectComponent</c>'s timers.
+/// What advances a time-driven node's timers (e.g. <c>StatusEffectComponent</c>).
 /// </summary>
-public enum StatusEffectUpdateMode
+public enum UpdateMode
 {
     /// <summary>Every frame, by <c>_Process</c> delta (seconds).</summary>
     Process,

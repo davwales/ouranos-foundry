@@ -1,0 +1,274 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using Godot;
+using Ouranos.Foundry.Features.Abilities.Resources;
+
+namespace Ouranos.Foundry.Features.Abilities.Nodes;
+
+/// <summary>
+/// Ability bar: one button per ability on the monitored component, showing its icon (or
+/// name, without one), a cooldown sweep, the remaining time and the charge count, with the
+/// description as a tooltip. Pressing a button activates its ability. Override
+/// <see cref="CreateEntry"/> and <see cref="UpdateEntry"/> to restyle it.
+/// </summary>
+[GlobalClass]
+[Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
+public partial class AbilityBar : HBoxContainer
+{
+    [Export]
+    public AbilityComponent? Target { get; private set; }
+
+    [Export]
+    public Vector2 IconSize { get; private set; } = new(48, 48);
+
+    /// <summary>
+    /// False makes the bar display only, for games that activate abilities from input
+    /// actions instead.
+    /// </summary>
+    [Export]
+    public bool Clickable { get; private set; } = true;
+
+    private readonly Dictionary<AbilityInstance, Control> _entries = [];
+    private AbilityComponent? _component;
+
+    public override void _Ready()
+    {
+        if (Target is not null)
+        {
+            MonitorAbilityComponent(Target);
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        // The entries are leaving the tree with us, so they can't be removed now.
+        foreach (var entry in _entries.Values)
+        {
+            entry.QueueFree();
+        }
+
+        _entries.Clear();
+        Unsubscribe();
+    }
+
+    public override void _EnterTree()
+    {
+        // _Ready runs only once, so reconnect when the bar is re-added to the tree.
+        if (IsNodeReady())
+        {
+            MonitorAbilityComponent(IsInstanceValid(Target) ? Target : null);
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        foreach (var (ability, entry) in _entries)
+        {
+            UpdateEntry(entry, ability);
+        }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="component"/>'s abilities from now on (null: nothing). It becomes
+    /// <c>Target</c>, so the bar reconnects to it after leaving and re-entering the tree.
+    /// </summary>
+    public void MonitorAbilityComponent(AbilityComponent? component)
+    {
+        Target = component;
+        if (_component == component)
+        {
+            return;
+        }
+
+        Unsubscribe();
+        ClearEntries();
+        _component = component;
+
+        if (_component is null)
+        {
+            return;
+        }
+
+        _component.AbilityGranted += OnAbilityGranted;
+        _component.AbilityRevoked += OnAbilityRevoked;
+
+        foreach (var ability in _component.GetAbilities())
+        {
+            OnAbilityGranted(ability);
+        }
+    }
+
+    /// <summary>
+    /// Builds the control shown for an ability. The default is a <see cref="Button"/> with
+    /// the icon (or the display name, if there's no icon) that activates the ability when
+    /// <see cref="Clickable"/>. Over it lie a <see cref="ColorRect"/> named "Sweep" that
+    /// covers the part of the cooldown still to go, and a label named "Label".
+    /// </summary>
+    protected virtual Control CreateEntry(AbilityInstance ability)
+    {
+        var definition = ability.Definition;
+        var button = new Button
+        {
+            CustomMinimumSize = IconSize,
+            TooltipText = TooltipFor(definition),
+            FocusMode = Clickable ? FocusModeEnum.All : FocusModeEnum.None,
+        };
+
+        if (definition.Icon is not null)
+        {
+            button.Icon = definition.Icon;
+            button.ExpandIcon = true;
+            button.IconAlignment = HorizontalAlignment.Center;
+        }
+        else
+        {
+            button.Text = NameOf(definition);
+        }
+
+        if (Clickable)
+        {
+            var id = ability.Id;
+            button.Connect(BaseButton.SignalName.Pressed, Callable.From(() => Activate(id)));
+        }
+
+        var sweep = new ColorRect
+        {
+            Name = "Sweep",
+            Color = new Color(0, 0, 0, 0.6f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        sweep.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        button.AddChild(sweep);
+
+        var label = new Label
+        {
+            Name = "Label",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        label.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, margin: 2);
+        button.AddChild(label);
+
+        return button;
+    }
+
+    /// <summary>
+    /// Refreshes an entry every frame. The default disables the button while the ability
+    /// can't activate, shrinks the "Sweep" child as the cooldown progresses and writes the
+    /// charge count and remaining time into the "Label" child.
+    /// </summary>
+    protected virtual void UpdateEntry(Control entry, AbilityInstance ability)
+    {
+        if (entry is BaseButton button)
+        {
+            button.Disabled = !(_component?.CanActivate(ability.Id) ?? false);
+        }
+
+        if (entry.GetNodeOrNull<Control>("Sweep") is { } sweep)
+        {
+            sweep.SetAnchor(Side.Top, (float)ability.CooldownProgress, keepOffset: true);
+        }
+
+        if (entry.GetNodeOrNull<Label>("Label") is { } label)
+        {
+            label.Text = FormatLabel(ability);
+        }
+    }
+
+    /// <summary>
+    /// "x2 4.2": the charge count for abilities with several charges, then the time until
+    /// the next charge while recharging, rounded up to whole units from 10 upwards.
+    /// </summary>
+    public static string FormatLabel(AbilityInstance ability)
+    {
+        var charges = ability.MaxCharges > 1 ? $"x{ability.Charges}" : "";
+        var remaining = ability.CooldownRemaining;
+        if (remaining <= 0)
+        {
+            return charges;
+        }
+
+        // From 9.95 one decimal would round up to "10.0", so switch to whole units there.
+        var time = remaining >= 9.95 ? $"{Math.Ceiling(remaining):0}" : $"{remaining:0.0}";
+        return charges.Length > 0 ? $"{charges} {time}" : time;
+    }
+
+    private static string NameOf(AbilityDefinition definition)
+    {
+        return string.IsNullOrEmpty(definition.DisplayName)
+            ? definition.Id.ToString()
+            : definition.DisplayName;
+    }
+
+    private static string TooltipFor(AbilityDefinition definition)
+    {
+        var tooltip = NameOf(definition);
+        if (!string.IsNullOrEmpty(definition.Description))
+        {
+            tooltip += $"\n{definition.Description}";
+        }
+
+        if (definition.Cost > 0)
+        {
+            tooltip += $"\nCost: {definition.Cost:0.##} {definition.CostType}".TrimEnd();
+        }
+
+        if (definition.Cooldown > 0)
+        {
+            tooltip += $"\nCooldown: {definition.Cooldown:0.##}";
+        }
+
+        return tooltip;
+    }
+
+    private void Activate(StringName id)
+    {
+        _component?.Activate(id);
+    }
+
+    private void OnAbilityGranted(AbilityInstance ability)
+    {
+        if (_entries.ContainsKey(ability))
+        {
+            return;
+        }
+
+        var entry = CreateEntry(ability);
+        _entries[ability] = entry;
+        AddChild(entry);
+        UpdateEntry(entry, ability);
+    }
+
+    private void OnAbilityRevoked(AbilityInstance ability)
+    {
+        // Not freed at once: the revoke may come from a handler of this entry's own press.
+        if (_entries.Remove(ability, out var entry))
+        {
+            entry.QueueFree();
+        }
+    }
+
+    private void Unsubscribe()
+    {
+        if (_component is not null && IsInstanceValid(_component))
+        {
+            _component.AbilityGranted -= OnAbilityGranted;
+            _component.AbilityRevoked -= OnAbilityRevoked;
+        }
+
+        _component = null;
+    }
+
+    private void ClearEntries()
+    {
+        foreach (var entry in _entries.Values)
+        {
+            entry.QueueFree();
+        }
+
+        _entries.Clear();
+    }
+}
