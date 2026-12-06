@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Features.StatusEffects.Resources;
 using Ouranos.Foundry.Features.StatusEffects.Types;
 
@@ -18,7 +19,7 @@ namespace Ouranos.Foundry.Features.StatusEffects.Nodes;
 public partial class StatusEffectComponent : Node
 {
     [Export]
-    public StatusEffectUpdateMode UpdateMode { get; private set; } = StatusEffectUpdateMode.Process;
+    public UpdateMode UpdateMode { get; private set; } = UpdateMode.Process;
 
     [Signal]
     public delegate void EffectAppliedEventHandler(StatusEffectInstance effect);
@@ -43,7 +44,7 @@ public partial class StatusEffectComponent : Node
 
     public override void _Process(double delta)
     {
-        if (UpdateMode == StatusEffectUpdateMode.Process)
+        if (UpdateMode == UpdateMode.Process)
         {
             Advance(delta);
         }
@@ -51,7 +52,7 @@ public partial class StatusEffectComponent : Node
 
     public override void _PhysicsProcess(double delta)
     {
-        if (UpdateMode == StatusEffectUpdateMode.Physics)
+        if (UpdateMode == UpdateMode.Physics)
         {
             Advance(delta);
         }
@@ -180,7 +181,7 @@ public partial class StatusEffectComponent : Node
 
     /// <summary>
     /// Counts down durations and fires ticks. Called automatically unless
-    /// <see cref="UpdateMode"/> is <see cref="StatusEffectUpdateMode.Manual"/>.
+    /// <see cref="UpdateMode"/> is <see cref="UpdateMode.Manual"/>.
     /// A tick that falls exactly on the expiry time fires before the effect expires.
     /// </summary>
     public void Advance(double delta)

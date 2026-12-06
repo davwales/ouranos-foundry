@@ -13,6 +13,10 @@ Shared, feature-agnostic building blocks. Features may depend on Core; Core neve
 - Use a named salt per consumer so streams that share a seed stay independent.
 - `FoundryRandom` is stateful: one shared `.tres` is one shared sequence. Enable `resource_local_to_scene` or duplicate it for independent streams.
 
+## Update mode
+
+`UpdateMode` is the enum time-driven nodes export to pick what advances their timers: `Process` (default) or `Physics` delta, or `Manual`, where only calls to the node's `Advance(amount)` do. `Manual` suits turn-based games: `Advance(1)` once per turn makes durations count turns. `StatusEffectComponent` uses it.
+
 ## State machine
 
 A generic state machine for movement profiles, AI, menus, game flow and so on. It comes as scene nodes, plus a pure C# variant for code that doesn't live in the scene tree.
