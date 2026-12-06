@@ -4,6 +4,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 
 | Feature | Summary |
 |---------|---------|
+| [Abilities](Features/Abilities/README.md) | Abilities with costs, charges and cooldowns, an ability bar and a standalone cooldown node |
 | [Audio](Features/Audio/README.md) | Pooled sound effects with polyphony limits, crossfading music and playlists, saved bus volumes |
 | [DebugTools](Features/DebugTools/README.md) | In-game console with typed commands, history and completion, shared toggles and a watch overlay |
 | [Health](Features/Health/README.md) | Health component with HUD bar, hearts, floating and grouped UI monitors |

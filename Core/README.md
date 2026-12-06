@@ -15,7 +15,7 @@ Shared, feature-agnostic building blocks. Features may depend on Core; Core neve
 
 ## Update mode
 
-`UpdateMode` is the enum time-driven nodes export to pick what advances their timers: `Process` (default) or `Physics` delta, or `Manual`, where only calls to the node's `Advance(amount)` do. `Manual` suits turn-based games: `Advance(1)` once per turn makes durations count turns. `StatusEffectComponent` uses it.
+`UpdateMode` is the enum time-driven nodes export to pick what advances their timers: `Process` (default) or `Physics` delta, or `Manual`, where only calls to the node's `Advance(amount)` do. `Manual` suits turn-based games: `Advance(1)` once per turn makes durations count turns. `StatusEffectComponent`, `AbilityComponent` and `Cooldown` use it.
 
 ## State machine
 
