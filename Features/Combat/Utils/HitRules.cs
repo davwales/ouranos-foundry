@@ -24,9 +24,9 @@ public static class HitRules
     /// </summary>
     public static GodotObject ResolveSource(Node hitbox, Node? source)
     {
-        if (GodotObject.IsInstanceValid(source))
+        if (source is not null && GodotObject.IsInstanceValid(source))
         {
-            return source!;
+            return source;
         }
 
         return hitbox.Owner ?? hitbox;
@@ -45,7 +45,9 @@ public static class HitRules
             return true;
         }
 
-        return GodotObject.IsInstanceValid(source) && source!.IsAncestorOf(hurtbox);
+        return source is not null
+            && GodotObject.IsInstanceValid(source)
+            && source.IsAncestorOf(hurtbox);
     }
 
     private static bool IsNeutral(StringName? team)

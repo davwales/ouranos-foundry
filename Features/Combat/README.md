@@ -61,8 +61,12 @@ hurtbox.StartInvulnerability(0.4); // or StartInvulnerability(0) … EndInvulner
 ```csharp
 hurtbox.HitReceived += hit =>
 {
-    var from = ((Node2D)hit.Hitbox!).GlobalPosition;
-    var direction = (hurtbox.GlobalPosition - from).Normalized();
+    if (hit.Hitbox is not Node2D attacker)
+    {
+        return;
+    }
+
+    var direction = (hurtbox.GlobalPosition - attacker.GlobalPosition).Normalized();
     body.Velocity = direction * 300f;
 };
 ```
@@ -113,5 +117,5 @@ From GDScript, connect to the same signals and call the same methods. GDScript h
       return base.ReceiveHit(hit);
   }
   ```
-- **Damage types and resistances:** `DamageType` is a free-form `StringName`. Look it up in your own table in the `HitReceived` handler or a `ReceiveHit` override.
+- **Damage types and resistances:** `DamageType` is a Core `DamageTypeDefinition` resource you create per type (null: untyped). Compare it by reference in the `HitReceived` handler or a `ReceiveHit` override (see `Core/README.md#damage-types`).
 - **Status effects, hit-stop, damage numbers:** react to `HitReceived` or `HitLanded`. The feature references no other feature, so the wiring is yours.

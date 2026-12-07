@@ -1,6 +1,7 @@
 #nullable enable
 
 using Godot;
+using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Features.Combat.Resources;
 using Ouranos.Foundry.Features.Combat.Types;
 using Ouranos.Foundry.Features.Combat.Utils;
@@ -24,10 +25,10 @@ public partial class Hitbox2D : Area2D
     public float Damage { get; private set; } = 10f;
 
     /// <summary>
-    /// Free-form, e.g. "fire". Empty: untyped.
+    /// Null: untyped.
     /// </summary>
     [Export]
-    public StringName DamageType { get; private set; } = "";
+    public DamageTypeDefinition? DamageType { get; private set; }
 
     /// <summary>
     /// Who gets credit for the hits. Null: the hitbox's <c>Owner</c> (the root of the

@@ -1,6 +1,7 @@
 #nullable enable
 
 using Godot;
+using Ouranos.Foundry.Core.Resources;
 
 namespace Ouranos.Foundry.Features.Combat.Resources;
 
@@ -17,7 +18,7 @@ public partial class HitData : Resource
         Node hitbox,
         Node hurtbox,
         float amount,
-        StringName damageType,
+        DamageTypeDefinition? damageType,
         GodotObject? source
     )
     {
@@ -34,9 +35,9 @@ public partial class HitData : Resource
     public float Amount { get; set; }
 
     /// <summary>
-    /// Free-form, e.g. "fire". Empty: untyped.
+    /// Null: untyped. Compare by reference against your own <c>DamageTypeDefinition</c>s.
     /// </summary>
-    public StringName DamageType { get; set; } = "";
+    public DamageTypeDefinition? DamageType { get; set; }
 
     /// <summary>
     /// Who gets credit for the hit. A freed node stays referenced, so check
