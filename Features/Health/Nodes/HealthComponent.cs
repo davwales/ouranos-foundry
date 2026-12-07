@@ -2,6 +2,7 @@
 
 using System;
 using Godot;
+using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Core.Types;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
@@ -55,10 +56,20 @@ public partial class HealthComponent : Node, ISaveable
     public delegate void HealthChangedEventHandler(float current, float max);
 
     [Signal]
-    public delegate void HealthIncreasedEventHandler(float amount, float current);
+    public delegate void HealthIncreasedEventHandler(
+        float amount,
+        float current,
+        GodotObject? source
+    );
 
+    /// <summary><paramref name="damageType"/> is null for untyped damage and for <c>Kill</c>.</summary>
     [Signal]
-    public delegate void HealthDecreasedEventHandler(float amount, float current, Node? source);
+    public delegate void HealthDecreasedEventHandler(
+        float amount,
+        float current,
+        GodotObject? source,
+        DamageTypeDefinition? damageType
+    );
 
     [Signal]
     public delegate void HealthDepletedEventHandler();
@@ -119,78 +130,108 @@ public partial class HealthComponent : Node, ISaveable
         return MaxHealth;
     }
 
-    /// <summary>source is optional — for damage attribution / kill tracking.</summary>
-    public float Damage(float amount, Node? source = null)
+    /// <summary>
+    /// Deals damage and returns the amount actually removed. Does nothing when dead or
+    /// invulnerable. <paramref name="source"/> (the attacker, effect or hazard) and
+    /// <paramref name="damageType"/> (null: untyped) are passed to
+    /// <see cref="ModifyDamage"/> and carried by <c>HealthDecreased</c>.
+    /// </summary>
+    public float Damage(
+        float amount,
+        GodotObject? source = null,
+        DamageTypeDefinition? damageType = null
+    )
     {
-        if (amount <= 0.0f)
+        if (amount <= 0f || IsDead || IsInvulnerable)
         {
-            return 0.0f;
+            return 0f;
         }
 
-        if (_currentHealth <= 0.0f)
-        {
-            return 0.0f;
-        }
+        amount = ModifyDamage(amount, source, damageType);
 
-        if (IsInvulnerable)
-        {
-            return 0.0f;
-        }
-
-        var max = MaxHealth;
-        var effective = Mathf.Min(amount, _currentHealth);
-        _currentHealth -= effective;
-
-        // Decided before the signals below: a handler that deals the killing blow emits
-        // HealthDepleted from its own Damage call, and this one must not repeat it.
-        var depleted = _currentHealth <= 0.0f;
-
-        var sourceVariant = source != null ? (Variant)source : default;
-        EmitSignal(SignalName.HealthDecreased, effective, _currentHealth, sourceVariant);
-        EmitSignal(SignalName.HealthChanged, _currentHealth, max);
-
-        if (depleted)
-        {
-            EmitSignal(SignalName.HealthDepleted);
-        }
-
-        return effective;
+        return amount > 0f ? Decrease(Mathf.Min(amount, _currentHealth), source, damageType) : 0f;
     }
 
-    /// <summary>Returns 0 if no-op or dead without revival.</summary>
-    public float Heal(float amount)
+    /// <summary>
+    /// Heals and returns the amount actually restored. Does nothing when dead, unless
+    /// <see cref="AllowRevival"/> is set; use <see cref="Revive"/> to bring the dead back.
+    /// </summary>
+    public float Heal(float amount, GodotObject? source = null)
     {
-        if (amount <= 0.0f)
+        if (amount <= 0f || (IsDead && !AllowRevival))
         {
-            return 0.0f;
+            return 0f;
         }
 
-        var wasDead = _currentHealth <= 0.0f;
+        amount = Mathf.Min(ModifyHeal(amount, source), MaxHealth - _currentHealth);
 
-        if (wasDead && !AllowRevival)
+        return amount > 0f ? Increase(amount, source) : 0f;
+    }
+
+    /// <summary>
+    /// Removes all remaining health, ignoring invulnerability and <see cref="ModifyDamage"/>
+    /// (kill planes, executes, debug commands). Returns the amount removed: 0 if already dead.
+    /// </summary>
+    public float Kill(GodotObject? source = null)
+    {
+        return IsDead ? 0f : Decrease(_currentHealth, source, null);
+    }
+
+    /// <summary>
+    /// Brings a dead entity back with <paramref name="health"/>, or full health when it is
+    /// zero or negative. Works whatever <see cref="AllowRevival"/> says and skips
+    /// <see cref="ModifyHeal"/>. Returns false if the entity is alive.
+    /// </summary>
+    public bool Revive(float health = -1f, GodotObject? source = null)
+    {
+        if (!IsDead)
         {
-            return 0.0f;
+            return false;
         }
 
         var max = MaxHealth;
-        var effective = Mathf.Min(amount, max - _currentHealth);
+        var amount = health > 0f ? Mathf.Min(health, max) : max;
 
-        if (effective <= 0.0f)
-        {
-            return 0.0f;
-        }
+        return amount > 0f && Increase(amount, source) > 0f;
+    }
 
-        _currentHealth += effective;
+    /// <summary>
+    /// Sets health directly, clamped to 0..<see cref="MaxHealth"/>: respawns, pooled reuse,
+    /// scripted moments. It isn't damage or healing, so it skips invulnerability and the
+    /// modify hooks and emits only <c>HealthChanged</c>, plus <c>HealthDepleted</c> or
+    /// <c>HealthRestored</c> when it kills or revives.
+    /// </summary>
+    public void SetHealth(float value)
+    {
+        Assign(Mathf.Clamp(value, 0f, MaxHealth));
+    }
 
-        EmitSignal(SignalName.HealthIncreased, effective, _currentHealth);
-        EmitSignal(SignalName.HealthChanged, _currentHealth, max);
+    public void ResetToFull()
+    {
+        SetHealth(MaxHealth);
+    }
 
-        if (wasDead && _currentHealth > 0.0f)
-        {
-            EmitSignal(SignalName.HealthRestored);
-        }
+    /// <summary>
+    /// Adjusts incoming damage before it is applied: armour, resistances by
+    /// <paramref name="damageType"/>, shields, "survive at 1 HP". Return 0 or less to
+    /// negate it. Not called while dead or invulnerable, or by <see cref="Kill"/>.
+    /// </summary>
+    protected virtual float ModifyDamage(
+        float amount,
+        GodotObject? source,
+        DamageTypeDefinition? damageType
+    )
+    {
+        return amount;
+    }
 
-        return effective;
+    /// <summary>
+    /// Adjusts incoming healing before it is applied: healing bonuses, anti-heal debuffs.
+    /// Return 0 or less to negate it.
+    /// </summary>
+    protected virtual float ModifyHeal(float amount, GodotObject? source)
+    {
+        return amount;
     }
 
     public virtual Godot.Collections.Dictionary<string, Variant> Serialize()
@@ -202,18 +243,81 @@ public partial class HealthComponent : Node, ISaveable
         };
     }
 
+    /// <summary>
+    /// Restores health saved by <see cref="Serialize"/>, emitting <c>HealthDepleted</c> or
+    /// <c>HealthRestored</c> if that kills or revives. Data without a health value changes nothing.
+    /// </summary>
     public virtual void Deserialize(Godot.Collections.Dictionary<string, Variant> data)
     {
-        if (data.TryGetValue("current_health", out var currentVariant))
+        if (!data.TryGetValue("current_health", out var saved))
         {
-            _currentHealth = Mathf.Clamp(currentVariant.As<float>(), 0f, MaxHealth);
-        }
-        else
-        {
-            _currentHealth = 0f;
+            return;
         }
 
+        var health = Mathf.Max(saved.As<float>(), 0f);
+
+        // Whatever a provider reads (stats, equipment) may not be loaded yet, so its max
+        // can't be trusted here. RefreshMaxHealth clamps once it is.
+        Assign(MaxHealthProvider is null ? Mathf.Min(health, MaxHealth) : health);
+    }
+
+    private float Decrease(float amount, GodotObject? source, DamageTypeDefinition? damageType)
+    {
+        _currentHealth -= amount;
+
+        // Decided before the signals below: a handler that deals the killing blow emits
+        // HealthDepleted from its own Damage call, and this one must not repeat it.
+        var depleted = IsDead;
+
+        EmitSignal(
+            SignalName.HealthDecreased,
+            amount,
+            _currentHealth,
+            ToVariant(source),
+            ToVariant(damageType)
+        );
         EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
+
+        if (depleted)
+        {
+            EmitSignal(SignalName.HealthDepleted);
+        }
+
+        return amount;
+    }
+
+    private float Increase(float amount, GodotObject? source)
+    {
+        var restored = IsDead;
+        _currentHealth += amount;
+
+        EmitSignal(SignalName.HealthIncreased, amount, _currentHealth, ToVariant(source));
+        EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
+
+        if (restored)
+        {
+            EmitSignal(SignalName.HealthRestored);
+        }
+
+        return amount;
+    }
+
+    private void Assign(float health)
+    {
+        if (Mathf.IsEqualApprox(health, _currentHealth))
+        {
+            return;
+        }
+
+        var wasDead = IsDead;
+        _currentHealth = health;
+
+        EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
+
+        if (IsDead != wasDead)
+        {
+            EmitSignal(wasDead ? SignalName.HealthRestored : SignalName.HealthDepleted);
+        }
     }
 
     Godot.Collections.Dictionary<string, Variant> ISaveable.Save()
@@ -224,5 +328,16 @@ public partial class HealthComponent : Node, ISaveable
     void ISaveable.Load(Godot.Collections.Dictionary<string, Variant> data)
     {
         Deserialize(data);
+    }
+
+    /// <summary>Signals carry a missing object as Nil, which handlers receive as null.</summary>
+    private static Variant ToVariant(GodotObject? value)
+    {
+        if (value is null)
+        {
+            return default;
+        }
+
+        return value;
     }
 }

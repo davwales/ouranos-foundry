@@ -134,7 +134,7 @@ public partial class FloatingHealthBar3D : Node3D
         UpdateFill(current, max);
     }
 
-    private void OnHealthDecreased(float amount, float current, Node? source)
+    private void OnHealthDecreased(float amount, float current)
     {
         if (_sprite is not null)
         {

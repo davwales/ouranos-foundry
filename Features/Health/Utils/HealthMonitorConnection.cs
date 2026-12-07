@@ -18,7 +18,7 @@ internal sealed class HealthMonitorConnection
     public void Monitor(
         HealthComponent? newComponent,
         Action<float, float> onHealthChanged,
-        Action<float, float, Node?>? onHealthDecreased = null,
+        Action<float, float>? onHealthDecreased = null,
         Action<float>? onMaxHealthChanged = null
     )
     {
@@ -41,8 +41,7 @@ internal sealed class HealthMonitorConnection
 
         if (onHealthDecreased is not null)
         {
-            _healthDecreasedHandler = (amount, current, source) =>
-                onHealthDecreased(amount, current, source);
+            _healthDecreasedHandler = (amount, current, _, _) => onHealthDecreased(amount, current);
             _component.HealthDecreased += _healthDecreasedHandler;
         }
 
