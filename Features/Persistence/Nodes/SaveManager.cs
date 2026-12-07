@@ -20,8 +20,14 @@ namespace Ouranos.Foundry.Features.Persistence.Nodes;
 /// <para>
 /// The manager keeps the data of the last save or load, so entries whose saveable isn't
 /// present (another level, an unspawned node) are carried into the next save rather than
-/// dropped. <c>Restore</c> applies them to a saveable that appears later; <c>ClearData</c>
-/// forgets them when a new game starts. Use it as an autoload, or as a node in a scene.
+/// dropped. With <c>RestoreOnEnter</c> they are applied to group nodes as those enter the
+/// tree, e.g. after a scene change; <c>Restore</c> and <c>RestoreAll</c> do it by hand.
+/// <c>ClearData</c> forgets them when a new game starts. Use it as an autoload, or as a node
+/// in a scene.
+/// </para>
+/// <para>
+/// A group node without <c>ISaveable</c>, such as a GDScript node, is saved through its
+/// <c>save()</c> and <c>load(data)</c> methods, under its <c>save_key</c> property or its path.
 /// </para>
 /// </summary>
 [GlobalClass]
@@ -29,6 +35,9 @@ namespace Ouranos.Foundry.Features.Persistence.Nodes;
 public partial class SaveManager : Node
 {
     public const string DefaultSaveGroup = "saveable";
+
+    /// <summary>Every manager in the tree is in this group; see <c>Find</c>.</summary>
+    public const string Group = "save_manager";
 
     // The layout of the file itself, as opposed to Version, the game's data version.
     private const int FileFormat = 1;
@@ -61,6 +70,14 @@ public partial class SaveManager : Node
     [Export]
     public int Version { get; private set; } = 1;
 
+    /// <summary>
+    /// Restores each <c>SaveGroup</c> node from the held data when it enters the tree, once
+    /// its <c>_Ready</c> has run: load a slot, change scene, and the new scene's nodes pick
+    /// up their saved state. A node that is moved and enters the tree again is left alone.
+    /// </summary>
+    [Export]
+    public bool RestoreOnEnter { get; private set; }
+
     [Signal]
     public delegate void SavedEventHandler(string slot);
 
@@ -77,6 +94,32 @@ public partial class SaveManager : Node
 
     // SaveKey to entry, from the last save or load.
     private Godot.Collections.Dictionary<string, Variant> _data = [];
+
+    /// <summary>
+    /// The first manager in the tree, e.g. the autoload, or null. Managers are found in tree
+    /// order, so list the game's manager before one with a narrower job (settings).
+    /// </summary>
+    public static SaveManager? Find(SceneTree tree)
+    {
+        return tree.GetFirstNodeInGroup(Group) as SaveManager;
+    }
+
+    public override void _EnterTree()
+    {
+        AddToGroup(Group);
+        if (RestoreOnEnter)
+        {
+            GetTree().NodeAdded += OnNodeAdded;
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (RestoreOnEnter)
+        {
+            GetTree().NodeAdded -= OnNodeAdded;
+        }
+    }
 
     /// <summary>
     /// Adds a saveable that isn't a node in <c>SaveGroup</c>, such as a plain C# object or a
@@ -158,15 +201,7 @@ public partial class SaveManager : Node
             return false;
         }
 
-        var errors = new List<string>();
-        foreach (var (key, saveable) in CollectSaveables())
-        {
-            if (!TryRestore(key, saveable, out var error) && error is not null)
-            {
-                errors.Add(error);
-            }
-        }
-
+        var errors = RestorePresent();
         if (errors.Count > 0)
         {
             EmitSignal(SignalName.LoadFailed, slot, string.Join("\n", errors));
@@ -186,31 +221,58 @@ public partial class SaveManager : Node
         return ResolveKey(saveable) is { } key && TryRestore(key, saveable, out _);
     }
 
+    /// <summary>
+    /// Applies the held data to every saveable present, without reading a file. Returns
+    /// false when a saveable fails to load.
+    /// </summary>
+    public bool RestoreAll()
+    {
+        return RestorePresent().Count == 0;
+    }
+
     /// <summary>Forgets the held data, e.g. when a new game starts.</summary>
     public void ClearData()
     {
         _data = [];
     }
 
-    public bool HasSave(string slot)
+    /// <summary>
+    /// Forgets the held entry of one saveable, e.g. an enemy that was destroyed, so later
+    /// saves no longer carry it. Returns false when there was none.
+    /// </summary>
+    public bool Forget(string key)
     {
-        return File.Exists(GetGlobalSlotPath(slot));
+        return _data.Remove(key);
     }
 
+    /// <summary>False, with an error, when <paramref name="slot"/> isn't a valid name.</summary>
+    public bool HasSave(string slot)
+    {
+        return TryGetGlobalSlotPath(slot) is { } path && File.Exists(path);
+    }
+
+    /// <summary>Returns false when there was no save, or it couldn't be deleted.</summary>
     public bool DeleteSave(string slot)
     {
-        var path = GetGlobalSlotPath(slot);
-        if (!File.Exists(path))
+        if (TryGetGlobalSlotPath(slot) is not { } path || !File.Exists(path))
         {
             return false;
         }
 
-        File.Delete(path);
-        return true;
+        try
+        {
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception e)
+        {
+            GD.PushError($"SaveManager: deleting slot '{slot}' failed: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>The names of the saved slots, in ordinal order.</summary>
-    public IReadOnlyList<string> GetSlots()
+    public string[] GetSlots()
     {
         var directory = ProjectSettings.GlobalizePath(SaveDirectory);
         if (!Directory.Exists(directory))
@@ -231,26 +293,46 @@ public partial class SaveManager : Node
     /// <summary>A slot's header, or null when the slot is empty or unreadable.</summary>
     public SaveSlotInfo? GetSlotInfo(string slot)
     {
+        var header = GetSlotHeader(slot);
+        if (header.Count == 0)
+        {
+            return null;
+        }
+
+        return new SaveSlotInfo(
+            slot,
+            header[VersionKey].AsInt32(),
+            DateTimeOffset.FromUnixTimeSeconds(header[SavedAtKey].AsInt64()).UtcDateTime,
+            ToStringDictionary(header[MetadataKey], MetadataKey)
+        );
+    }
+
+    /// <summary>
+    /// <c>GetSlotInfo</c> for GDScript: <c>version</c>, <c>saved_at</c> (Unix seconds, UTC)
+    /// and <c>metadata</c>, or an empty dictionary when the slot is empty or unreadable.
+    /// </summary>
+    public Godot.Collections.Dictionary<string, Variant> GetSlotHeader(string slot)
+    {
         try
         {
             var path = GetGlobalSlotPath(slot);
             if (!File.Exists(path))
             {
-                return null;
+                return [];
             }
 
             var file = Decode(File.ReadAllBytes(path));
-            return new SaveSlotInfo(
-                slot,
-                file[VersionKey].AsInt32(),
-                DateTimeOffset.FromUnixTimeSeconds(file[SavedAtKey].AsInt64()).UtcDateTime,
-                ToStringDictionary(file[MetadataKey], MetadataKey)
-            );
+            return new()
+            {
+                [VersionKey] = file[VersionKey].AsInt32(),
+                [SavedAtKey] = file[SavedAtKey].AsInt64(),
+                [MetadataKey] = ToStringDictionary(file[MetadataKey], MetadataKey),
+            };
         }
         catch (Exception e)
         {
             GD.PushWarning($"SaveManager: can't read slot '{slot}': {e.Message}");
-            return null;
+            return [];
         }
     }
 
@@ -326,6 +408,43 @@ public partial class SaveManager : Node
         return version < Version ? Migrate(data, version) : data;
     }
 
+    private void OnNodeAdded(Node node)
+    {
+        // A node that is already ready was moved, not created: its state is newer than the save.
+        if (string.IsNullOrEmpty(SaveGroup) || node.IsNodeReady() || !node.IsInGroup(SaveGroup))
+        {
+            return;
+        }
+
+        // After the node's own _Ready, so its start-up values don't replace the saved ones.
+        node.Connect(
+            Node.SignalName.Ready,
+            Callable.From(() =>
+            {
+                if (AsSaveable(node) is { } saveable)
+                {
+                    Restore(saveable);
+                }
+            }),
+            (uint)ConnectFlags.OneShot
+        );
+    }
+
+    // Every failure, as "key: message".
+    private List<string> RestorePresent()
+    {
+        var errors = new List<string>();
+        foreach (var (key, saveable) in CollectSaveables())
+        {
+            if (!TryRestore(key, saveable, out var error) && error is not null)
+            {
+                errors.Add(error);
+            }
+        }
+
+        return errors;
+    }
+
     private bool TryRestore(string key, ISaveable saveable, out string? error)
     {
         error = null;
@@ -355,14 +474,14 @@ public partial class SaveManager : Node
         {
             foreach (var node in GetTree().GetNodesInGroup(SaveGroup))
             {
-                if (node is ISaveable saveable)
+                if (AsSaveable(node) is { } saveable)
                 {
                     saveables.Add(saveable);
                 }
                 else
                 {
                     GD.PushWarning(
-                        $"SaveManager: {node.GetPath()} is in group '{SaveGroup}' but is not an ISaveable."
+                        $"SaveManager: {node.GetPath()} is in group '{SaveGroup}' but is not an ISaveable and has no save() and load(data) methods."
                     );
                 }
             }
@@ -385,6 +504,17 @@ public partial class SaveManager : Node
         return [.. byKey.Select(pair => (pair.Key, pair.Value))];
     }
 
+    private static ISaveable? AsSaveable(Node node)
+    {
+        return node as ISaveable
+            ?? (
+                node.HasMethod(ScriptSaveable.SaveMethod)
+                && node.HasMethod(ScriptSaveable.LoadMethod)
+                    ? new ScriptSaveable(node)
+                    : null
+            );
+    }
+
     private static string? ResolveKey(ISaveable saveable)
     {
         if (saveable.SaveKey is { Length: > 0 } key)
@@ -404,6 +534,19 @@ public partial class SaveManager : Node
     private string GetGlobalSlotPath(string slot)
     {
         return ProjectSettings.GlobalizePath(GetSlotPath(slot));
+    }
+
+    private string? TryGetGlobalSlotPath(string slot)
+    {
+        try
+        {
+            return GetGlobalSlotPath(slot);
+        }
+        catch (ArgumentException e)
+        {
+            GD.PushError($"SaveManager: {e.Message}");
+            return null;
+        }
     }
 
     // Write and flush a temp file, then rename it over the slot: a crash mid-write leaves
@@ -439,5 +582,29 @@ public partial class SaveManager : Node
         }
 
         return result;
+    }
+
+    // A node saved through script methods instead of ISaveable, e.g. one written in GDScript.
+    private sealed class ScriptSaveable(Node node) : ISaveable
+    {
+        public const string SaveMethod = "save";
+        public const string LoadMethod = "load";
+        private const string KeyProperty = "save_key";
+
+        // The node's save_key when it has one, else its path.
+        public string SaveKey =>
+            node.Get(KeyProperty).AsString() is { Length: > 0 } key ? key
+            : node.IsInsideTree() ? node.GetPath()
+            : "";
+
+        public Godot.Collections.Dictionary<string, Variant> Save()
+        {
+            return ToStringDictionary(node.Call(SaveMethod), $"{node.Name}.{SaveMethod}()");
+        }
+
+        public void Load(Godot.Collections.Dictionary<string, Variant> data)
+        {
+            node.Call(LoadMethod, data);
+        }
     }
 }
