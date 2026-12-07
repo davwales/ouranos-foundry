@@ -73,6 +73,10 @@ public partial class SceneManager : Node
     private SceneTransition? _transition;
     private CanvasLayer? _loadingLayer;
 
+    // Reveal holds are taken from the moment the new scene enters the tree until the reveal.
+    private bool _acceptsHolds;
+    private int _revealHolds;
+
     public SceneManager()
     {
         // Changes run, and transitions animate, while the game is paused.
@@ -81,6 +85,13 @@ public partial class SceneManager : Node
 
     /// <summary>True from a change's start until its reveal ends.</summary>
     public bool IsChanging { get; private set; }
+
+    /// <summary>
+    /// The data passed to the change that produced the current scene (which spawn point to
+    /// enter at, a seed, …); empty when none was passed. It is set before the scene enters the
+    /// tree, so the scene can read it in <c>_Ready</c>.
+    /// </summary>
+    public Godot.Collections.Dictionary SceneData { get; private set; } = [];
 
     /// <summary>The transition used when a change doesn't pass its own.</summary>
     public SceneTransition Transition => _transition ??= FindOrCreateTransition();
@@ -114,9 +125,14 @@ public partial class SceneManager : Node
     /// <summary>
     /// Changes to the scene at <paramref name="path"/> (<c>res://</c> or <c>uid://</c>),
     /// behind <paramref name="transition"/> or <c>Transition</c>. Returns false, changing
-    /// nothing, when a change is already running or the path isn't a resource.
+    /// nothing, when a change is already running or the path isn't a resource. The new scene
+    /// finds <paramref name="data"/> in <c>SceneData</c>.
     /// </summary>
-    public bool ChangeScene(string path, SceneTransition? transition = null)
+    public bool ChangeScene(
+        string path,
+        SceneTransition? transition = null,
+        Godot.Collections.Dictionary? data = null
+    )
     {
         path = ScenePaths.Normalize(path);
         if (!CanStart(path))
@@ -132,23 +148,30 @@ public partial class SceneManager : Node
             return false;
         }
 
-        Start(path, null, transition);
+        Start(path, null, transition, data);
         return true;
     }
 
     /// <summary>Changes to an already loaded scene, behind a transition.</summary>
-    public bool ChangeSceneToPacked(PackedScene scene, SceneTransition? transition = null)
+    public bool ChangeSceneToPacked(
+        PackedScene scene,
+        SceneTransition? transition = null,
+        Godot.Collections.Dictionary? data = null
+    )
     {
         if (!CanStart(scene.ResourcePath))
         {
             return false;
         }
 
-        Start(scene.ResourcePath, scene, transition);
+        Start(scene.ResourcePath, scene, transition, data);
         return true;
     }
 
-    /// <summary>Changes to a fresh copy of the current scene, e.g. to retry a level.</summary>
+    /// <summary>
+    /// Changes to a fresh copy of the current scene, e.g. to retry a level. It gets the same
+    /// <c>SceneData</c>, so a retry starts from the same entrance.
+    /// </summary>
     public bool ReloadCurrentScene(SceneTransition? transition = null)
     {
         var path = CurrentScene?.SceneFilePath;
@@ -158,7 +181,35 @@ public partial class SceneManager : Node
             return false;
         }
 
-        return ChangeScene(path, transition);
+        return ChangeScene(path, transition, SceneData);
+    }
+
+    /// <summary>
+    /// Keeps the transition (and the loading screen, if it is showing) over a scene that isn't
+    /// ready to be seen when it enters the tree, e.g. one that generates its world on a worker
+    /// thread. Call it from the new scene's <c>_Ready</c> or a <c>SceneChanged</c> handler,
+    /// and <c>ReleaseReveal</c> once per call when the scene is ready. Outside that window
+    /// (a scene run on its own, or already revealed) it does nothing and returns false. The
+    /// holds end with the scene: if it is freed or replaced, the change finishes.
+    /// </summary>
+    public bool HoldReveal()
+    {
+        if (!_acceptsHolds)
+        {
+            return false;
+        }
+
+        _revealHolds++;
+        return true;
+    }
+
+    /// <summary>Ends one <c>HoldReveal</c>. The reveal starts when none are left.</summary>
+    public void ReleaseReveal()
+    {
+        if (_revealHolds > 0)
+        {
+            _revealHolds--;
+        }
     }
 
     /// <summary>
@@ -194,7 +245,12 @@ public partial class SceneManager : Node
         return true;
     }
 
-    private async void Start(string path, PackedScene? scene, SceneTransition? transition)
+    private async void Start(
+        string path,
+        PackedScene? scene,
+        SceneTransition? transition,
+        Godot.Collections.Dictionary? data
+    )
     {
         IsChanging = true;
         transition ??= Transition;
@@ -215,21 +271,34 @@ public partial class SceneManager : Node
                 return;
             }
 
-            await Swap(scene);
-            HideLoadingScreen();
+            await Swap(scene, data ?? []);
             EmitSignal(SignalName.SceneChanged, path);
+
+            // Holds belong to the scene they were taken for, so they can't outlive it.
+            var held = CurrentScene;
+            while (_revealHolds > 0 && IsInstanceValid(held) && held == CurrentScene)
+            {
+                await NextFrame();
+                if (!IsInstanceValid(this))
+                {
+                    return;
+                }
+            }
         }
         catch (Exception e)
         {
             error = e.Message;
             GD.PushError($"SceneManager: changing to '{path}' failed: {e.Message}");
-            HideLoadingScreen();
         }
 
         if (!IsInstanceValid(this))
         {
             return;
         }
+
+        _acceptsHolds = false;
+        _revealHolds = 0;
+        HideLoadingScreen();
 
         try
         {
@@ -357,7 +426,7 @@ public partial class SceneManager : Node
             ?? throw new InvalidOperationException($"'{path}' is not a scene.");
     }
 
-    private async Task Swap(PackedScene scene)
+    private async Task Swap(PackedScene scene, Godot.Collections.Dictionary data)
     {
         if (SceneContainer is not null)
         {
@@ -368,6 +437,7 @@ public partial class SceneManager : Node
                 child.QueueFree();
             }
 
+            BeginScene(data);
             SceneContainer.AddChild(instance);
             return;
         }
@@ -380,11 +450,20 @@ public partial class SceneManager : Node
             throw new InvalidOperationException($"SceneTree refused the scene ({error}).");
         }
 
+        BeginScene(data);
+
         // ChangeSceneToPacked swaps at the end of the frame.
         while (tree.CurrentScene is null || tree.CurrentScene == previous)
         {
             await NextFrame();
         }
+    }
+
+    // From here the new scene is entering the tree: it can read its data and hold the reveal.
+    private void BeginScene(Godot.Collections.Dictionary data)
+    {
+        SceneData = data;
+        _acceptsHolds = true;
     }
 
     private void ReportProgress(string path, float progress)
