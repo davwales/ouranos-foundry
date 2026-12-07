@@ -6,7 +6,7 @@ Scene changes behind transitions with background loading, a splash sequence, and
 
 | Type | Kind | Role |
 |------|------|------|
-| `SceneManager` | Node | The autoload that changes scenes: `ChangeScene(path)`, `ChangeSceneToPacked(scene)`, `ReloadCurrentScene()`, `Preload(path)`, `IsChanging`, `CurrentScene`, static `Find(tree)`. Signals `SceneChangeStarted`, `LoadProgress`, `SceneChanged`, `SceneChangeFailed`, `SceneChangeFinished`. |
+| `SceneManager` | Node | The autoload that changes scenes: `ChangeScene(path)`, `ChangeSceneToPacked(scene)`, `ReloadCurrentScene()`, `Preload(path)`, `SceneData`, `HoldReveal()`/`ReleaseReveal()`, `IsChanging`, `CurrentScene`, static `Find(tree)`. Signals `SceneChangeStarted`, `LoadProgress`, `SceneChanged`, `SceneChangeFailed`, `SceneChangeFinished`. |
 | `SceneTransition` | Node (abstract) | Covers the screen (`Cover`) and shows it again (`Reveal`), both `Task`s. |
 | `FadeTransition` | SceneTransition | Fades to `Color` over `Duration`. The default. |
 | `AnimationTransition` | SceneTransition | Plays `CoverAnimation`/`RevealAnimation` on an `AnimationPlayer`, for wipes and other transitions made in the editor. |
@@ -29,11 +29,33 @@ scenes.ReloadCurrentScene();                           // retry
 ```
 
 ```gdscript
-Scenes.ChangeScene("res://levels/forest.tscn", null)   # GDScript passes every argument
+Scenes.ChangeScene("res://levels/forest.tscn", null, {})   # GDScript passes every argument
 Scenes.LoadProgress.connect(func(path, progress): print(progress))
 ```
 
 To configure it (a loading screen, another transition), make the autoload a scene instead of the script: a `SceneManager` root, optionally with a `FadeTransition` or `AnimationTransition` child, saved as e.g. `scenes.tscn` and registered as the autoload. A `.cs` autoload can't be configured in the inspector.
+
+### Passing data and holding the reveal
+
+Pass a dictionary with a change, and the new scene reads it from `SceneData`, as early as `_Ready`. A scene that isn't ready to be seen yet holds the reveal:
+
+```csharp
+scenes.ChangeScene("res://levels/cave.tscn", data: new() { ["spawn"] = "east_door" });
+
+// In the new scene:
+public override async void _Ready()
+{
+    var scenes = SceneManager.Find(GetTree());
+    if (scenes is not null && scenes.SceneData.TryGetValue("spawn", out var spawn))
+    {
+        MovePlayerTo(spawn.AsString());   // skipped when the scene is run on its own
+    }
+
+    scenes?.HoldReveal();              // stay covered…
+    await GenerateWorld();
+    scenes?.ReleaseReveal();           // …until the world exists
+}
+```
 
 ### Splash screens
 
@@ -67,6 +89,8 @@ game.StateChanged += (from, to) => ...;
 ## Semantics
 
 - **A change** emits `SceneChangeStarted`, covers the screen, waits for the threaded load (emitting `LoadProgress`), swaps the scene, emits `SceneChanged` while still covered, reveals, and emits `SceneChangeFinished`. `IsChanging` is true until the reveal ends.
+- **Scene data:** `SceneData` is what was passed to the change that produced the current scene, or empty. It is set just before the new scene enters the tree, `ReloadCurrentScene` passes it on (a retry enters by the same door), and a failed change leaves it alone. Changes made by a `GameLoop` state pass none; call `loop.Scenes.ChangeScene(path, data: …)` for those that need it.
+- **Holding the reveal:** `HoldReveal()` works from the moment the new scene enters the tree until the reveal starts (its `_Ready`, or a `SceneChanged` handler) and returns false at any other time, so a scene run on its own with F6 needs no special case. The transition and the loading screen stay up until `ReleaseReveal()` has been called once per hold. Holds end with their scene: if it is freed or replaced, the change finishes. `SceneChangeFinished` is the signal that the reveal is over.
 - **One change at a time.** `ChangeScene` returns false and changes nothing while another change runs (it pushes a warning), when the path isn't a resource, or when the manager isn't in the tree. A resource that fails to load or isn't a scene emits `SceneChangeFailed` after revealing the current scene again. To change again as soon as possible, wait for `SceneChangeFinished`: every change that started emits it, failed or not.
 - **Transitions can't strand a change.** A transition outside the tree (say, freed with the outgoing scene) is skipped, one that leaves the tree part-way is abandoned, and a `Reveal` that throws is logged; the change still ends. Keep a transition that should cover the whole change outside the scenes being swapped, e.g. as the manager's child.
 - **Paths** may be `res://` or `uid://` (what file exports store). Signals report the `res://` path.
