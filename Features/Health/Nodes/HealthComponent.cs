@@ -2,6 +2,7 @@
 
 using System;
 using Godot;
+using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Core.Types;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
@@ -61,13 +62,13 @@ public partial class HealthComponent : Node, ISaveable
         GodotObject? source
     );
 
-    /// <summary><paramref name="damageType"/> is empty for untyped damage and for <c>Kill</c>.</summary>
+    /// <summary><paramref name="damageType"/> is null for untyped damage and for <c>Kill</c>.</summary>
     [Signal]
     public delegate void HealthDecreasedEventHandler(
         float amount,
         float current,
         GodotObject? source,
-        StringName damageType
+        DamageTypeDefinition? damageType
     );
 
     [Signal]
@@ -132,17 +133,20 @@ public partial class HealthComponent : Node, ISaveable
     /// <summary>
     /// Deals damage and returns the amount actually removed. Does nothing when dead or
     /// invulnerable. <paramref name="source"/> (the attacker, effect or hazard) and
-    /// <paramref name="damageType"/> ("fire", "poison", …) are passed to
+    /// <paramref name="damageType"/> (null: untyped) are passed to
     /// <see cref="ModifyDamage"/> and carried by <c>HealthDecreased</c>.
     /// </summary>
-    public float Damage(float amount, GodotObject? source = null, StringName? damageType = null)
+    public float Damage(
+        float amount,
+        GodotObject? source = null,
+        DamageTypeDefinition? damageType = null
+    )
     {
         if (amount <= 0f || IsDead || IsInvulnerable)
         {
             return 0f;
         }
 
-        damageType ??= "";
         amount = ModifyDamage(amount, source, damageType);
 
         return amount > 0f ? Decrease(Mathf.Min(amount, _currentHealth), source, damageType) : 0f;
@@ -170,7 +174,7 @@ public partial class HealthComponent : Node, ISaveable
     /// </summary>
     public float Kill(GodotObject? source = null)
     {
-        return IsDead ? 0f : Decrease(_currentHealth, source, "");
+        return IsDead ? 0f : Decrease(_currentHealth, source, null);
     }
 
     /// <summary>
@@ -212,7 +216,11 @@ public partial class HealthComponent : Node, ISaveable
     /// <paramref name="damageType"/>, shields, "survive at 1 HP". Return 0 or less to
     /// negate it. Not called while dead or invulnerable, or by <see cref="Kill"/>.
     /// </summary>
-    protected virtual float ModifyDamage(float amount, GodotObject? source, StringName damageType)
+    protected virtual float ModifyDamage(
+        float amount,
+        GodotObject? source,
+        DamageTypeDefinition? damageType
+    )
     {
         return amount;
     }
@@ -253,7 +261,7 @@ public partial class HealthComponent : Node, ISaveable
         Assign(MaxHealthProvider is null ? Mathf.Min(health, MaxHealth) : health);
     }
 
-    private float Decrease(float amount, GodotObject? source, StringName damageType)
+    private float Decrease(float amount, GodotObject? source, DamageTypeDefinition? damageType)
     {
         _currentHealth -= amount;
 
@@ -261,7 +269,13 @@ public partial class HealthComponent : Node, ISaveable
         // HealthDepleted from its own Damage call, and this one must not repeat it.
         var depleted = IsDead;
 
-        EmitSignal(SignalName.HealthDecreased, amount, _currentHealth, source!, damageType);
+        EmitSignal(
+            SignalName.HealthDecreased,
+            amount,
+            _currentHealth,
+            ToVariant(source),
+            ToVariant(damageType)
+        );
         EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
 
         if (depleted)
@@ -277,7 +291,7 @@ public partial class HealthComponent : Node, ISaveable
         var restored = IsDead;
         _currentHealth += amount;
 
-        EmitSignal(SignalName.HealthIncreased, amount, _currentHealth, source!);
+        EmitSignal(SignalName.HealthIncreased, amount, _currentHealth, ToVariant(source));
         EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
 
         if (restored)
@@ -314,5 +328,16 @@ public partial class HealthComponent : Node, ISaveable
     void ISaveable.Load(Godot.Collections.Dictionary<string, Variant> data)
     {
         Deserialize(data);
+    }
+
+    /// <summary>Signals carry a missing object as Nil, which handlers receive as null.</summary>
+    private static Variant ToVariant(GodotObject? value)
+    {
+        if (value is null)
+        {
+            return default;
+        }
+
+        return value;
     }
 }

@@ -146,6 +146,26 @@ value = (base + Σ Add) × (1 + Σ PercentAdd) × Π Multiply
 - Derived stats (max health from vitality): listen to `StatChanged` and `SetBaseValue` on the derived stat.
 - Status effects that modify stats: subclass `StatusEffectDefinition`, add its modifiers in `OnApplied` with the effect instance as the source, and `RemoveModifiersFrom(effect)` in `OnRemoved`.
 
+## Damage types
+
+`DamageTypeDefinition` is a Resource naming one kind of damage (`Id`, `DisplayName`), shared by every feature that deals or resists damage, such as Combat and Health. The library defines no types, so they fit any genre: save one `.tres` per type (**New Resource → DamageTypeDefinition**), e.g. `fire.tres`, `plasma.tres`.
+
+- Pick types in the inspector rather than typing names, so a misspelled type can't happen. Null means untyped damage.
+- Compare by reference. Godot loads each `.tres` path once, so every reference to it is the same instance:
+
+  ```csharp
+  [Export] public DamageTypeDefinition? Fire { get; private set; }
+
+  hurtbox.HitReceived += hit =>
+  {
+      var amount = hit.DamageType == Fire ? hit.Amount * 0.5f : hit.Amount;
+      health.Damage(amount, hit.Source as Node);
+  };
+  ```
+
+- `Id` is for saves, logs and lookups by name; code shouldn't need it to compare types. A duplicated or `resource_local_to_scene` copy is a different instance, so compare `Id`s in that case.
+- Subclass it to add data your game needs (an icon, a colour, a resistance group).
+
 ## Event bus
 
 A global, typed message bus for game-wide events, such as an enemy dying, loot dropping or a quest finishing. Achievements, audio, analytics and UI can react without references to whoever raised the event.

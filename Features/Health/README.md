@@ -21,7 +21,7 @@ Assign a monitor's `Target` export in the inspector, or call `MonitorHealthCompo
 
 - `IsDead` is derived from `CurrentHealth <= 0`. It is never stored.
 - `StartingHealth = -1` means spawn at full health.
-- `Damage(amount, source, damageType)` is a no-op when dead or invulnerable. `Heal(amount, source)` is a no-op when dead unless `AllowRevival` is set. Both return the **effective** amount applied, after the modify hooks and clamping. `source` (the attacker, effect or hazard; any `GodotObject`) and `damageType` (a free-form `StringName` such as `"fire"`) are optional. From GDScript pass every argument: `health.Damage(10.0, null, &"")`.
+- `Damage(amount, source, damageType)` is a no-op when dead or invulnerable. `Heal(amount, source)` is a no-op when dead unless `AllowRevival` is set. Both return the **effective** amount applied, after the modify hooks and clamping. `source` (the attacker, effect or hazard; any `GodotObject`) and `damageType` (a Core `DamageTypeDefinition`, see `Core/README.md#damage-types`; null for untyped damage and for `Kill`) are optional. From GDScript pass every argument: `health.Damage(10.0, null, null)`.
 - **Death is explicit.** `Kill(source)` removes all health whatever the invulnerability or armour. `Revive(health)` brings a dead entity back (full health by default) whatever `AllowRevival` says, and does nothing to the living. Leave `AllowRevival` off so a stray heal tick can't raise a corpse; turn it on only if any heal should revive.
 - `SetHealth(value)` and `ResetToFull()` set health directly for respawns, pooled reuse and scripted moments. They skip invulnerability and the modify hooks and emit `HealthChanged` only, plus `HealthDepleted`/`HealthRestored` if the entity dies or comes back.
 - Signals: `HealthChanged(current, max)`, `HealthIncreased(amount, current, source)`, `HealthDecreased(amount, current, source, damageType)`, `HealthDepleted`, `HealthRestored`, `MaxHealthChanged(max)`.
@@ -38,11 +38,18 @@ Assign a monitor's `Target` export in the inspector, or call `MonitorHealthCompo
       [Export]
       public float Armour { get; private set; } = 5f;
 
-      protected override float ModifyDamage(float amount, GodotObject? source, StringName damageType)
+      [Export]
+      public DamageTypeDefinition? Poison { get; private set; }
+
+      protected override float ModifyDamage(
+          float amount,
+          GodotObject? source,
+          DamageTypeDefinition? damageType
+      )
       {
           // Poison ignores armour. To survive a lethal hit at 1 HP instead,
           // return Mathf.Min(amount, CurrentHealth - 1f).
-          return damageType == "poison" ? amount : amount - Armour;
+          return damageType is not null && damageType == Poison ? amount : amount - Armour;
       }
   }
   ```
