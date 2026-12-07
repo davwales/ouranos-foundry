@@ -10,7 +10,7 @@ Branching dialogue written as plain text in a subset of [Yarn Spinner](https://d
 | `DialogueRunner` | Node, `ISaveable` | Plays a graph: `Start`, `Advance`, `Choose`, `Stop`, `Wait`/`Resume`. Holds variables (`GetVariable`/`SetVariable`) and visit counts, calls your functions (`RegisterFunction`, `RegisterCallable`). |
 | `DialogueBox` | PanelContainer | Shows a runner: name, portrait, typewriter text, choice buttons. Builds its own layout or uses yours. |
 | `DialogueCharacter` | Resource | A speaker's `Name` (as written in the script), `DisplayName`, `Portrait`, `NameColor`. |
-| `DialogueCompiler`, `DialogueSession`, `DialogueHost` | C# classes | The engine-free compiler and interpreter behind the runner, for tools and tests. |
+| `DialogueCompiler`, `DialogueSession` | C# classes | The engine-free compiler and interpreter behind the runner, for tools and tests. |
 
 ## Usage
 
@@ -80,7 +80,7 @@ A script is a list of nodes. Each has `key: value` headers (`title` is required;
 ## Semantics
 
 - **Compiling** happens when a graph is first used. Every error is pushed to the debugger as `path:line: message`, and a graph with errors doesn't start. `<<jump>>` targets and literal `visited("…")` nodes are checked at compile time.
-- **Errors at run time** (an unset variable, a type mismatch, an unknown function, division by zero) push an error naming the node and line, and end the dialogue. Comparing values of different types is an error, as is a condition that isn't a bool.
+- **Errors at run time** (an unset variable, a type mismatch, an unknown function, division by zero) push an error as `path:line: message` too, and end the dialogue. Comparing values of different types is an error, as is a condition that isn't a bool.
 - **Steps:** a line waits for `Advance()`. A choice waits for `Choose(index)`, where `index` is the position in `CurrentChoices` (and in `ChoicesPresented`). An event doesn't wait: the dialogue continues as soon as the `EventTriggered` handlers return, unless one calls `Wait()`; `Resume()` continues it. When none of a choice's options is available, the choice is skipped.
 - **Unavailable options** are left out, or presented disabled with `ShowUnavailableChoices`.
 - **Variables** are named without the `$` in code (`GetVariable("gold")`; a leading `$` is accepted). They're bools, numbers (doubles; whole numbers read back as `int` Variants) or strings, and they outlive a dialogue: they belong to the runner, so share one runner between NPCs whose conversations share state. `VariableChanged` reports every change.
@@ -92,9 +92,9 @@ A script is a list of nodes. Each has `key: value` headers (`title` is required;
 
 ## Extending
 
-- **Game-backed variables:** subclass `DialogueRunner` and override `TryReadVariable`/`WriteVariable`, e.g. to map `$gold` to the inventory. Call the base methods for the rest.
-- **Conditions on game state:** `runner.RegisterFunction("has_item", (string id) => inventory.Has(id))`, then `<<if has_item("key")>>`. Parameters and results may be `double`, `float`, `int`, `long`, `bool`, `string` or `DialogueValue`; parameters with defaults are optional.
+- **Game-backed variables:** subclass `DialogueRunner` and override `TryReadVariable`/`WriteVariable` (they take `Variant`s), e.g. to map `$gold` to the inventory. Call the base methods for the rest.
+- **Conditions on game state:** `runner.RegisterFunction("has_item", (string id) => inventory.Has(id))`, then `<<if has_item("key")>>`. Parameters and results may be `double`, `float`, `int`, `long`, `bool` or `string`; parameters with defaults are optional.
 - **Commands:** handle `EventTriggered`, or override `HandleEvent(DialogueEvent)` to run built-in ones of your own (call the base method for `<<wait>>` and the signal).
 - **Localization source:** override `Localize(lineId)`.
 - **Look:** assign your own `TextLabel`, `NameLabel`, `Portrait` and `ChoiceContainer` under *Custom Layout*, or style the default with a `Theme`. Override `CreateChoiceButton` for custom buttons, `GetPortrait` to pick a portrait by tag (`#angry`), or `ShowLine` for other effects. `TypingFinished` fires when a line is fully shown, e.g. for a "continue" arrow.
-- **Without the scene tree:** `DialogueCompiler.Compile(text)` and `new DialogueSession(program, new DialogueHost())` run a script in plain C#, e.g. to lint every script in a test.
+- **Without the scene tree:** `DialogueCompiler.Compile(text)` and `new DialogueSession().Start(program, "Start")` run a script in plain C#, e.g. to lint every script in a test. The session holds the variables, visit counts and functions; its values are `double`, `bool` or `string`.

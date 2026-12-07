@@ -50,7 +50,7 @@ public partial class DialogueGraph : Resource
     /// <summary>The compiled script. Compiles on first use, then after <c>Reload</c>.</summary>
     public DialogueProgram Program => _program ??= Compile();
 
-    public IReadOnlyList<DialogueError> Errors => Program.Errors;
+    public IReadOnlyList<string> Errors => Program.Errors;
 
     public static DialogueGraph FromSource(string source, string startNode = "")
     {

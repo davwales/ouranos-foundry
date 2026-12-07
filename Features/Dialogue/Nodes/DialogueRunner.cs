@@ -76,10 +76,7 @@ public partial class DialogueRunner : Node, ISaveable
     [Signal]
     public delegate void DialogueEndedEventHandler();
 
-    private readonly DialogueHost _store = new();
-    private DialogueSession? _session;
-    private bool _active;
-    private bool _waiting;
+    private readonly DialogueSession _session = new();
 
     // Bumped on every Start, Stop and step, so a handler that moves the dialogue on stops the
     // outer loop from acting on a stale step.
@@ -87,20 +84,24 @@ public partial class DialogueRunner : Node, ISaveable
 
     public DialogueRunner()
     {
-        _store.Localizer = lineId => Localize(lineId);
+        _session.ReadVariable = name =>
+            TryReadVariable(name, out var value) ? FromVariant(value) : null;
+        _session.WriteVariable = (name, value) => StoreVariable(name, ToVariant(value));
+        _session.Localize = lineId => Localize(lineId);
+        _session.NodeStarted = node => EmitSignal(SignalName.NodeStarted, node);
     }
 
-    public bool IsRunning => _active;
+    public bool IsRunning { get; private set; }
 
     /// <summary>True while an event handler holds the dialogue with <c>Wait</c>.</summary>
-    public bool IsWaiting => _waiting;
+    public bool IsWaiting { get; private set; }
 
     public DialogueGraph? CurrentGraph { get; private set; }
 
-    public string CurrentNode => _session?.CurrentNode ?? "";
+    public string CurrentNode => _session.CurrentNode;
 
     /// <summary>The line being shown, or null.</summary>
-    public DialogueLine? CurrentLine => _session?.CurrentLine;
+    public DialogueLine? CurrentLine => _session.CurrentLine;
 
     /// <summary>The options presented, in the order <c>Choose</c> indexes them.</summary>
     public IReadOnlyList<DialogueChoice> CurrentChoices { get; private set; } = [];
@@ -114,51 +115,46 @@ public partial class DialogueRunner : Node, ISaveable
     {
         Stop();
         graph ??= Graph;
-        if (graph is null)
+        node = node.Length > 0 ? node : graph?.ResolveStartNode() ?? "";
+        var problem =
+            graph is null ? "no graph to start; set Graph or pass one"
+            : !graph.Program.IsValid ? "the graph has errors, see above"
+            : !graph.Program.HasNode(node) ? $"the graph has no node '{node}'"
+            : null;
+        if (problem is not null)
         {
-            GD.PushError($"DialogueRunner '{Name}': no graph to start; set Graph or pass one.");
-            return false;
-        }
-
-        if (!graph.Program.IsValid)
-        {
-            GD.PushError($"DialogueRunner '{Name}': the graph has errors, see above.");
-            return false;
-        }
-
-        node = node.Length > 0 ? node : graph.ResolveStartNode();
-        if (!graph.Program.HasNode(node))
-        {
-            GD.PushError($"DialogueRunner '{Name}': the graph has no node '{node}'.");
+            GD.PushError($"DialogueRunner '{Name}': {problem}.");
             return false;
         }
 
         CurrentGraph = graph;
-        _session = new DialogueSession(graph.Program, new RunnerHost(this));
-        _session.NodeStarted += OnNodeStarted;
-        _active = true;
-        _generation++;
+        IsRunning = true;
+        var generation = _generation;
         EmitSignal(SignalName.DialogueStarted, node);
-        Pump(Step(() => _session.Start(node)));
+        if (generation == _generation) // Unless a handler stopped or restarted it.
+        {
+            Pump(() => _session.Start(graph!.Program, node));
+        }
+
         return true;
     }
 
     /// <summary>Moves past the current line. Returns false when no line is showing.</summary>
     public bool Advance()
     {
-        if (!_active || _waiting || _session?.Step != DialogueStep.Line)
+        if (CurrentLine is null)
         {
             return false;
         }
 
-        Pump(Step(_session.Continue));
+        Pump(_session.Continue);
         return true;
     }
 
     /// <summary>Picks one of <c>CurrentChoices</c> by its position in that list.</summary>
     public bool Choose(int index)
     {
-        if (!_active || _session?.Step != DialogueStep.Choices)
+        if (CurrentChoices.Count == 0)
         {
             return false;
         }
@@ -170,20 +166,18 @@ public partial class DialogueRunner : Node, ISaveable
         }
 
         var choice = CurrentChoices[index].Index;
-        Pump(Step(() => _session.Choose(choice)));
+        Pump(() => _session.Choose(choice));
         return true;
     }
 
     /// <summary>Ends the dialogue now. Emits <c>DialogueEnded</c> if one was running.</summary>
     public void Stop()
     {
-        if (!_active)
+        if (IsRunning)
         {
-            return;
+            _session.Stop();
+            Finish();
         }
-
-        _session?.Stop();
-        Finish();
     }
 
     /// <summary>
@@ -192,11 +186,8 @@ public partial class DialogueRunner : Node, ISaveable
     /// </summary>
     public void Wait()
     {
-        if (_active && _session?.Step == DialogueStep.Event)
-        {
-            _waiting = true;
-        }
-        else
+        IsWaiting = _session.CurrentEvent is not null;
+        if (!IsWaiting)
         {
             GD.PushWarning(
                 $"DialogueRunner '{Name}': Wait() only works from an EventTriggered handler."
@@ -207,13 +198,11 @@ public partial class DialogueRunner : Node, ISaveable
     /// <summary>Continues a dialogue held by <c>Wait</c>.</summary>
     public void Resume()
     {
-        if (!_waiting || _session is null)
+        if (IsWaiting)
         {
-            return;
+            IsWaiting = false;
+            Pump(_session.Continue);
         }
-
-        _waiting = false;
-        Pump(Step(_session.Continue));
     }
 
     /// <summary>The character whose <c>Name</c> is <paramref name="speaker"/>, or null.</summary>
@@ -225,33 +214,36 @@ public partial class DialogueRunner : Node, ISaveable
     /// <summary>A variable's value (name with or without <c>$</c>), or null when unset.</summary>
     public Variant GetVariable(string name)
     {
-        return TryReadVariable(Normalize(name), out var value) ? ToVariant(value) : default;
+        return TryReadVariable(name.TrimStart('$'), out var value) ? value : default;
     }
 
     /// <summary>Sets a variable to a bool, number or string. Emits <c>VariableChanged</c>.</summary>
     public void SetVariable(string name, Variant value)
     {
-        if (!TryFromVariant(value, out var converted))
+        name = name.TrimStart('$');
+        if (FromVariant(value) is { } converted)
+        {
+            StoreVariable(name, ToVariant(converted));
+        }
+        else
         {
             GD.PushError(
-                $"DialogueRunner '{Name}': ${Normalize(name)} can't hold a {value.VariantType}; use a bool, number or string."
+                $"DialogueRunner '{Name}': ${name} can't hold a {value.VariantType}; use a bool, number or string."
             );
-            return;
         }
-
-        StoreVariable(Normalize(name), converted);
     }
 
     /// <summary>How many times the dialogue has left <paramref name="node"/>.</summary>
     public int GetVisitCount(string node)
     {
-        return _store.GetVisitCount(node);
+        return _session.Visits.GetValueOrDefault(node);
     }
 
     /// <summary>Forgets every variable and visit count, e.g. for a new game.</summary>
     public void ClearState()
     {
-        _store.Clear();
+        _session.Variables.Clear();
+        _session.Visits.Clear();
     }
 
     /// <summary>
@@ -262,7 +254,7 @@ public partial class DialogueRunner : Node, ISaveable
     /// </summary>
     public void RegisterFunction(string name, Delegate function)
     {
-        _store.RegisterFunction(name, function);
+        _session.RegisterFunction(name, function);
     }
 
     /// <summary>
@@ -271,20 +263,19 @@ public partial class DialogueRunner : Node, ISaveable
     /// </summary>
     public void RegisterCallable(string name, Callable callable)
     {
-        _store.RegisterFunction(name, args =>
+        _session.Functions[name] = args =>
         {
             var result = callable.Call([.. args.Select(ToVariant)]);
-            return TryFromVariant(result, out var value)
-                ? value
-                : throw new DialogueException(
+            return FromVariant(result)
+                ?? throw new DialogueException(
                     $"{name}() returned a {result.VariantType}; return a bool, number or string."
                 );
-        });
+        };
     }
 
     public void UnregisterFunction(string name)
     {
-        _store.UnregisterFunction(name);
+        _session.Functions.Remove(name);
     }
 
     /// <summary>
@@ -293,31 +284,29 @@ public partial class DialogueRunner : Node, ISaveable
     public virtual Godot.Collections.Dictionary<string, Variant> Save()
     {
         var variables = new Godot.Collections.Dictionary<string, Variant>();
-        foreach (var (name, value) in _store.Variables)
+        foreach (var (name, value) in _session.Variables)
         {
             variables[name] = ToVariant(value);
         }
 
-        var visits = new Godot.Collections.Dictionary<string, Variant>();
-        foreach (var (node, count) in _store.VisitCounts)
+        return new()
         {
-            visits[node] = count;
-        }
-
-        return new() { [VariablesKey] = variables, [VisitsKey] = visits };
+            [VariablesKey] = variables,
+            [VisitsKey] = new Godot.Collections.Dictionary<string, int>(_session.Visits),
+        };
     }
 
     /// <summary>Replaces the variables and visit counts with saved ones.</summary>
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
-        _store.Clear();
+        ClearState();
         if (data.TryGetValue(VariablesKey, out var variables))
         {
             foreach (var (name, value) in variables.AsGodotDictionary())
             {
-                if (TryFromVariant(value, out var converted))
+                if (FromVariant(value) is { } converted)
                 {
-                    _store.SetVariable(name.AsString(), converted);
+                    _session.Variables[name.AsString()] = converted;
                 }
             }
         }
@@ -326,7 +315,7 @@ public partial class DialogueRunner : Node, ISaveable
         {
             foreach (var (node, count) in visits.AsGodotDictionary())
             {
-                _store.SetVisitCount(node.AsString(), count.AsInt32());
+                _session.Visits[node.AsString()] = count.AsInt32();
             }
         }
     }
@@ -336,15 +325,20 @@ public partial class DialogueRunner : Node, ISaveable
     /// variables with game state, e.g. <c>$gold</c> with the inventory, and call the base
     /// method for the rest.
     /// </summary>
-    protected virtual bool TryReadVariable(string name, out DialogueValue value)
+    protected virtual bool TryReadVariable(string name, out Variant value)
     {
-        return _store.TryGetVariable(name, out value);
+        var found = _session.Variables.TryGetValue(name, out var stored);
+        value = found ? ToVariant(stored!) : default;
+        return found;
     }
 
     /// <summary>Writes a variable for <c>&lt;&lt;set&gt;&gt;</c> and <c>SetVariable</c>.</summary>
-    protected virtual void WriteVariable(string name, DialogueValue value)
+    protected virtual void WriteVariable(string name, Variant value)
     {
-        _store.SetVariable(name, value);
+        if (FromVariant(value) is { } converted)
+        {
+            _session.Variables[name] = converted;
+        }
     }
 
     /// <summary>
@@ -363,222 +357,139 @@ public partial class DialogueRunner : Node, ISaveable
     /// </summary>
     protected virtual void HandleEvent(DialogueEvent dialogueEvent)
     {
-        if (dialogueEvent.Name == "wait" && IsInsideTree())
+        if (dialogueEvent.Name != "wait" || !IsInsideTree())
         {
-            if (
-                dialogueEvent.Args.Count != 1
-                || !double.TryParse(
-                    dialogueEvent.Args[0],
-                    NumberStyles.Float,
-                    CultureInfo.InvariantCulture,
-                    out var seconds
-                )
-            )
-            {
-                GD.PushError($"DialogueRunner '{Name}': use <<wait seconds>>, e.g. <<wait 1.5>>.");
-                return;
-            }
-
-            Wait();
-            var generation = _generation;
-            GetTree()
-                .CreateTimer(seconds)
-                .Connect(
-                    SceneTreeTimer.SignalName.Timeout,
-                    Callable.From(() =>
-                    {
-                        // Ignore the timer when the dialogue was stopped or restarted meanwhile.
-                        if (generation == _generation)
-                        {
-                            Resume();
-                        }
-                    }),
-                    (uint)ConnectFlags.OneShot
-                );
+            EmitSignal(SignalName.EventTriggered, dialogueEvent.Name, dialogueEvent.Args.ToArray());
             return;
         }
 
-        EmitSignal(SignalName.EventTriggered, dialogueEvent.Name, dialogueEvent.Args.ToArray());
+        var seconds = 0.0;
+        if (
+            dialogueEvent.Args.Count != 1
+            || !double.TryParse(
+                dialogueEvent.Args[0],
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out seconds
+            )
+        )
+        {
+            GD.PushError($"DialogueRunner '{Name}': use <<wait seconds>>, e.g. <<wait 1.5>>.");
+            return;
+        }
+
+        Wait();
+        var generation = _generation;
+        GetTree()
+            .CreateTimer(seconds)
+            .Connect(
+                SceneTreeTimer.SignalName.Timeout,
+                Callable.From(() =>
+                {
+                    // Ignore the timer when the dialogue was stopped or restarted meanwhile.
+                    if (generation == _generation)
+                    {
+                        Resume();
+                    }
+                }),
+                (uint)ConnectFlags.OneShot
+            );
     }
 
-    private void Pump(DialogueStep step)
+    // Runs a session call and emits what it stopped at. Events run straight on to the next
+    // stop unless a handler waits. A script error ends the dialogue.
+    private void Pump(Action step)
     {
         var generation = ++_generation;
-        while (true)
-        {
-            switch (step)
-            {
-                case DialogueStep.Line:
-                    var line = _session!.CurrentLine!;
-                    EmitSignal(
-                        SignalName.LineStarted,
-                        line.Speaker,
-                        line.Text,
-                        line.Tags.ToArray()
-                    );
-                    return;
-
-                case DialogueStep.Choices:
-                    CurrentChoices =
-                    [
-                        .. _session!.CurrentChoices.Where(choice =>
-                            ShowUnavailableChoices || choice.IsAvailable
-                        ),
-                    ];
-                    EmitSignal(
-                        SignalName.ChoicesPresented,
-                        CurrentChoices.Select(choice => choice.Text).ToArray(),
-                        new Godot.Collections.Array<bool>(
-                            CurrentChoices.Select(choice => choice.IsAvailable)
-                        )
-                    );
-                    return;
-
-                case DialogueStep.Event:
-                    HandleEvent(_session!.CurrentEvent!);
-                    if (generation != _generation || _waiting || !_active)
-                    {
-                        return;
-                    }
-
-                    step = Step(_session.Continue);
-                    continue;
-
-                default:
-                    Finish();
-                    return;
-            }
-        }
-    }
-
-    // Runs a session call; a script error ends the dialogue.
-    private DialogueStep Step(Func<DialogueStep> action)
-    {
         CurrentChoices = [];
-        try
+        while (generation == _generation)
         {
-            return action();
-        }
-        catch (DialogueException e)
-        {
-            var source =
-                CurrentGraph?.SourceFile is { Length: > 0 } file ? file
-                : CurrentGraph?.ResourcePath is { Length: > 0 } path ? path
-                : "dialogue";
-            GD.PushError($"DialogueRunner '{Name}': {source}: {e}");
-            return DialogueStep.Ended;
+            try
+            {
+                step();
+            }
+            catch (DialogueException e)
+            {
+                GD.PushError($"DialogueRunner '{Name}': {e.Message}");
+            }
+
+            if (_session.CurrentEvent is { } dialogueEvent)
+            {
+                HandleEvent(dialogueEvent);
+                if (IsWaiting)
+                {
+                    return;
+                }
+
+                step = _session.Continue;
+                continue;
+            }
+
+            if (_session.CurrentLine is { } line)
+            {
+                EmitSignal(SignalName.LineStarted, line.Speaker, line.Text, line.Tags.ToArray());
+            }
+            else if (_session.CurrentChoices.Count > 0)
+            {
+                CurrentChoices =
+                [
+                    .. _session.CurrentChoices.Where(choice =>
+                        ShowUnavailableChoices || choice.IsAvailable
+                    ),
+                ];
+                EmitSignal(
+                    SignalName.ChoicesPresented,
+                    CurrentChoices.Select(choice => choice.Text).ToArray(),
+                    new Godot.Collections.Array<bool>(
+                        CurrentChoices.Select(choice => choice.IsAvailable)
+                    )
+                );
+            }
+            else
+            {
+                Finish();
+            }
+
+            return;
         }
     }
 
     private void Finish()
     {
-        if (!_active)
-        {
-            return;
-        }
-
         _generation++;
-        _active = false;
-        _waiting = false;
+        IsRunning = false;
+        IsWaiting = false;
         CurrentChoices = [];
-        if (_session is not null)
-        {
-            _session.NodeStarted -= OnNodeStarted;
-        }
-
         EmitSignal(SignalName.DialogueEnded);
     }
 
-    private void StoreVariable(string name, DialogueValue value)
+    private void StoreVariable(string name, Variant value)
     {
         WriteVariable(name, value);
-        EmitSignal(SignalName.VariableChanged, name, ToVariant(value));
+        EmitSignal(SignalName.VariableChanged, name, value);
     }
 
-    private void OnNodeStarted(string node)
+    private static Variant ToVariant(object value)
     {
-        EmitSignal(SignalName.NodeStarted, node);
+        return value switch
+        {
+            bool flag => flag,
+            double number when number == Math.Floor(number) && Math.Abs(number) < 1e15 =>
+                (long)number,
+            double number => number,
+            _ => value.ToString() ?? "",
+        };
     }
 
-    private static string Normalize(string name)
+    // A dialogue value (a bool, double or string), or null for a Variant that isn't one.
+    private static object? FromVariant(Variant variant)
     {
-        return name.TrimStart('$');
-    }
-
-    private static Variant ToVariant(DialogueValue value)
-    {
-        switch (value.Type)
+        return variant.VariantType switch
         {
-            case DialogueValueType.Bool:
-                return value.AsBool();
-            case DialogueValueType.String:
-                return value.ToString();
-            default:
-                var number = value.AsNumber();
-                return number == Math.Floor(number) && Math.Abs(number) < 1e15
-                    ? Variant.From((long)number)
-                    : Variant.From(number);
-        }
-    }
-
-    private static bool TryFromVariant(Variant variant, out DialogueValue value)
-    {
-        switch (variant.VariantType)
-        {
-            case Variant.Type.Bool:
-                value = variant.AsBool();
-                return true;
-            case Variant.Type.Int:
-                value = (double)variant.AsInt64();
-                return true;
-            case Variant.Type.Float:
-                value = variant.AsDouble();
-                return true;
-            case Variant.Type.String:
-            case Variant.Type.StringName:
-                value = variant.AsString();
-                return true;
-            default:
-                value = default;
-                return false;
-        }
-    }
-
-    // Routes the session's reads and writes through the runner's virtual methods.
-    private sealed class RunnerHost(DialogueRunner runner) : IDialogueHost
-    {
-        public bool TryGetVariable(string name, out DialogueValue value)
-        {
-            return runner.TryReadVariable(name, out value);
-        }
-
-        public void SetVariable(string name, DialogueValue value)
-        {
-            runner.StoreVariable(name, value);
-        }
-
-        public int GetVisitCount(string node)
-        {
-            return runner._store.GetVisitCount(node);
-        }
-
-        public void MarkVisited(string node)
-        {
-            runner._store.MarkVisited(node);
-        }
-
-        public bool TryCallFunction(
-            string name,
-            IReadOnlyList<DialogueValue> args,
-            out DialogueValue result
-        )
-        {
-            return runner._store.TryCallFunction(name, args, out result);
-        }
-
-        public string? Localize(string lineId)
-        {
-            return runner._store.Localize(lineId);
-        }
+            Variant.Type.Bool => variant.AsBool(),
+            Variant.Type.Int or Variant.Type.Float => variant.AsDouble(),
+            Variant.Type.String or Variant.Type.StringName => variant.AsString(),
+            _ => null,
+        };
     }
 }

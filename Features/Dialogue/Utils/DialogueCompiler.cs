@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Ouranos.Foundry.Features.Dialogue.Types;
+using Kind = Ouranos.Foundry.Features.Dialogue.Types.DialogueStatement.Kind;
 
 namespace Ouranos.Foundry.Features.Dialogue.Utils;
 
@@ -22,7 +23,7 @@ public static partial class DialogueCompiler
     /// <param name="sourceName">Names the script in error messages, e.g. its file path.</param>
     public static DialogueProgram Compile(string source, string sourceName = "dialogue")
     {
-        return new Compilation(source, sourceName).Run();
+        return new Compilation(sourceName).Run(source);
     }
 
     // Yarn Spinner commands this subset doesn't implement; they'd otherwise become events.
@@ -38,37 +39,27 @@ public static partial class DialogueCompiler
         "local",
     ];
 
-    [GeneratedRegex(@"^\$(\w+)\s*(?:\bto\b|=)\s*(.+?)(?:\s+as\s+\w+)?$")]
-    private static partial Regex AssignmentPattern();
-
-    [GeneratedRegex(@"^[\w.]+$")]
-    private static partial Regex NodeNamePattern();
-
     private readonly record struct BodyLine(int Indent, string Text, int Number);
 
-    private sealed class Compilation(string source, string sourceName)
+    private sealed class Compilation(string sourceName)
     {
-        private readonly List<DialogueError> _errors = [];
-        private readonly List<(
-            string,
-            IReadOnlyList<string>,
-            IReadOnlyList<DialogueInstruction>
-        )> _nodes = [];
-        private readonly List<(string, DialogueExpression, int)> _declarations = [];
+        private readonly List<string> _errors = [];
+        private readonly List<string> _titles = [];
+        private readonly Dictionary<string, IReadOnlyList<string>> _tags = [];
+        private readonly Dictionary<string, IReadOnlyList<DialogueStatement>> _nodes = [];
+        private readonly List<DialogueStatement> _declarations = [];
 
         // Node references to check once every node is known: (name, line).
-        private readonly List<(string Name, int Line)> _nodeReferences = [];
+        private readonly List<(string Name, int Line)> _references = [];
 
-        // Per node.
+        // The node being compiled.
         private List<BodyLine> _lines = [];
         private int _position;
-        private List<DialogueInstruction> _code = [];
-        private List<int> _labels = [];
 
-        public DialogueProgram Run()
+        public DialogueProgram Run(string source)
         {
             var lines = source.Replace("\r\n", "\n").Split('\n');
-            if (!lines.Any(line => StripComment(line).Trim().Length > 0))
+            if (lines.All(IsBlank))
             {
                 Error(1, "The script is empty.");
             }
@@ -81,17 +72,20 @@ public static partial class DialogueCompiler
                 SplitNodes(lines);
             }
 
-            var titles = _nodes.Select(node => node.Item1).ToHashSet();
-            foreach (
-                var (name, line) in _nodeReferences.Where(reference =>
-                    !titles.Contains(reference.Name)
-                )
-            )
+            foreach (var (name, line) in _references.Where(r => !_nodes.ContainsKey(r.Name)))
             {
                 Error(line, $"There's no node called '{name}'.");
             }
 
-            return new DialogueProgram(_errors, _nodes, _declarations);
+            return new DialogueProgram
+            {
+                Source = sourceName,
+                Errors = _errors,
+                NodeNames = _titles,
+                NodeTags = _tags,
+                Nodes = _nodes,
+                Declarations = _declarations,
+            };
         }
 
         private void SplitNodes(string[] lines)
@@ -101,29 +95,22 @@ public static partial class DialogueCompiler
             {
                 // Header: "key: value" lines up to "---".
                 string? title = null;
-                IReadOnlyList<string> tags = [];
+                string[] tags = [];
                 var headerStart = i;
                 for (; i < lines.Length && lines[i].Trim() != "---"; i++)
                 {
                     var header = StripComment(lines[i]).Trim();
-                    if (header.Length == 0)
-                    {
-                        continue;
-                    }
-
                     var colon = header.IndexOf(':');
-                    if (colon < 0)
+                    var key = colon < 0 ? "" : header[..colon].Trim();
+                    var value = header[(colon + 1)..].Trim();
+                    if (header.Length > 0 && colon < 0)
                     {
                         Error(
                             i + 1,
                             $"Expected a header such as 'title: Start' or '---', found '{header}'."
                         );
-                        continue;
                     }
-
-                    var key = header[..colon].Trim();
-                    var value = header[(colon + 1)..].Trim();
-                    if (key == "title")
+                    else if (key == "title")
                     {
                         title = value;
                         if (!NodeNamePattern().IsMatch(value))
@@ -147,7 +134,7 @@ public static partial class DialogueCompiler
                 if (i >= lines.Length)
                 {
                     // Trailing blank lines or comments after the last node are fine.
-                    if (lines[headerStart..].Any(line => StripComment(line).Trim().Length > 0))
+                    if (!lines[headerStart..].All(IsBlank))
                     {
                         Error(headerStart + 1, "A node header must end with '---'.");
                     }
@@ -155,18 +142,14 @@ public static partial class DialogueCompiler
                     return;
                 }
 
-                var separator = i + 1;
                 var bodyStart = ++i;
-                while (i < lines.Length && lines[i].Trim() != "===")
-                {
-                    i++;
-                }
-
+                var end = Array.FindIndex(lines, bodyStart, line => line.Trim() == "===");
+                i = end < 0 ? lines.Length : end;
                 if (title is null)
                 {
-                    Error(separator, "This node has no 'title:' header.");
+                    Error(bodyStart, "This node has no 'title:' header.");
                 }
-                else if (_nodes.Any(node => node.Item1 == title))
+                else if (_nodes.ContainsKey(title))
                 {
                     Error(headerStart + 1, $"There's already a node called '{title}'.");
                 }
@@ -179,12 +162,7 @@ public static partial class DialogueCompiler
             }
         }
 
-        private void CompileNode(
-            string title,
-            IReadOnlyList<string> tags,
-            string[] lines,
-            int firstIndex
-        )
+        private void CompileNode(string title, string[] tags, string[] lines, int firstIndex)
         {
             _lines = [];
             for (var i = 0; i < lines.Length; i++)
@@ -199,113 +177,80 @@ public static partial class DialogueCompiler
             }
 
             _position = 0;
-            _code = [];
-            _labels = [];
-            ParseBlock(0, inIf: false);
-
-            foreach (var instruction in _code)
-            {
-                if (
-                    instruction.Op
-                    is DialogueOpCode.Jump
-                        or DialogueOpCode.JumpIfFalse
-                        or DialogueOpCode.Option
-                )
-                {
-                    instruction.Target = _labels[instruction.Target];
-                }
-            }
-
-            _nodes.Add((title, tags, _code));
+            _titles.Add(title);
+            _tags[title] = tags;
+            _nodes[title] = ParseBlock(0);
         }
 
-        private void ParseBlock(int minIndent, bool inIf)
+        // Statements until a dedent below minIndent or, inside an <<if>>, its next keyword.
+        private List<DialogueStatement> ParseBlock(int minIndent, bool inIf = false)
         {
-            while (_position < _lines.Count)
+            var block = new List<DialogueStatement>();
+            while (_position < _lines.Count && _lines[_position].Indent >= minIndent)
             {
                 var line = _lines[_position];
-                if (line.Indent < minIndent)
+                var keyword = CommandKeyword(line.Text);
+                if (keyword is "elseif" or "else" or "endif" && inIf)
                 {
-                    return;
+                    break;
                 }
 
-                var keyword = CommandKeyword(line.Text);
-                if (keyword is "elseif" or "else" or "endif")
+                if (line.Text.StartsWith("->"))
                 {
-                    if (inIf)
-                    {
-                        return;
-                    }
-
-                    Error(line.Number, $"<<{keyword}>> without a matching <<if>>.");
-                    _position++;
+                    block.Add(ParseOptions(line.Indent));
                     continue;
                 }
 
-                if (line.Text.StartsWith("=>"))
+                _position++;
+                if (keyword is "elseif" or "else" or "endif")
+                {
+                    Error(line.Number, $"<<{keyword}>> without a matching <<if>>.");
+                }
+                else if (line.Text.StartsWith("=>"))
                 {
                     Error(line.Number, "Line groups ('=>') aren't supported.");
-                    _position++;
                 }
                 else if (keyword is not null && UnsupportedCommands.Contains(keyword))
                 {
                     Error(line.Number, $"<<{keyword}>> isn't supported.");
-                    _position++;
                 }
-                else if (line.Text.StartsWith("->"))
+                else if (keyword is null)
                 {
-                    ParseOptions(line.Indent);
+                    var (text, tags, lineId) = SplitTags(line.Text);
+                    var speaker = SpeakerPattern().Match(text);
+                    block.Add(
+                        new DialogueStatement(Kind.Line, line.Number)
+                        {
+                            Name = speaker.Groups[1].Value.Trim(),
+                            Text = Text(text[speaker.Length..].Trim(), line.Number),
+                            Tags = tags,
+                            LineId = lineId,
+                        }
+                    );
                 }
-                else if (keyword is not null)
+                else if (ParseCommand(line, keyword, minIndent) is { } statement)
                 {
-                    ParseCommand(line, keyword, minIndent);
+                    block.Add(statement);
                 }
-                else
-                {
-                    ParseLine(line);
-                }
-            }
-        }
-
-        private void ParseLine(BodyLine line)
-        {
-            _position++;
-            var (text, tags, lineId) = SplitTags(line.Text);
-            var speaker = "";
-            var colon = FindSpeakerColon(text);
-            if (colon > 0)
-            {
-                speaker = text[..colon].Trim();
-                text = text[(colon + 1)..].Trim();
             }
 
-            if (Template(text, line.Number) is { } template)
-            {
-                Emit(
-                    new DialogueInstruction(DialogueOpCode.Line, line.Number)
-                    {
-                        Speaker = speaker,
-                        Text = template,
-                        Tags = tags,
-                        LineId = lineId,
-                    }
-                );
-            }
+            return block;
         }
 
         // Every "->" line at this indent is one choice; each option's body is indented deeper.
-        private void ParseOptions(int indent)
+        private DialogueStatement ParseOptions(int indent)
         {
-            var bodies = new List<(int Label, int Start)>();
+            var first = _lines[_position].Number;
+            var options = new List<DialogueStatement>();
             while (
                 _position < _lines.Count
                 && _lines[_position].Indent == indent
                 && _lines[_position].Text.StartsWith("->")
             )
             {
-                var line = _lines[_position];
+                var line = _lines[_position++];
                 var (text, tags, lineId) = SplitTags(line.Text[2..].Trim());
-                DialogueExpression? condition = null;
+                Func<DialogueSession, object>? condition = null;
                 var conditionStart = text.LastIndexOf("<<if ", StringComparison.Ordinal);
                 if (text.EndsWith(">>") && conditionStart >= 0)
                 {
@@ -313,125 +258,107 @@ public static partial class DialogueCompiler
                     text = text[..conditionStart].TrimEnd();
                 }
 
-                var label = NewLabel();
-                Emit(
-                    new DialogueInstruction(DialogueOpCode.Option, line.Number)
+                options.Add(
+                    new DialogueStatement(Kind.Option, line.Number)
                     {
-                        Text = Template(text, line.Number),
+                        Text = Text(text, line.Number),
+                        Value = condition,
                         Tags = tags,
                         LineId = lineId,
-                        Expression = condition,
-                        Target = label,
+                        Body = ParseBlock(indent + 1),
                     }
                 );
-
-                _position++;
-                bodies.Add((label, _position));
-                while (_position < _lines.Count && _lines[_position].Indent > indent)
-                {
-                    _position++;
-                }
             }
 
-            var end = _position;
-            var endLabel = NewLabel();
-            Emit(
-                new DialogueInstruction(
-                    DialogueOpCode.ShowOptions,
-                    _lines[bodies[0].Start - 1].Number
-                )
-            );
-            foreach (var (label, start) in bodies)
-            {
-                MarkLabel(label);
-                _position = start;
-                ParseBlock(indent + 1, inIf: false);
-                Emit(new DialogueInstruction(DialogueOpCode.Jump, 0) { Target = endLabel });
-            }
-
-            MarkLabel(endLabel);
-            _position = end;
+            return new DialogueStatement(Kind.Choice, first) { Body = options };
         }
 
-        private void ParseCommand(BodyLine line, string keyword, int minIndent)
+        private DialogueStatement? ParseCommand(BodyLine line, string keyword, int minIndent)
         {
-            _position++;
             if (CommandBody(line, keyword) is not { } body)
             {
-                return;
+                return null;
             }
 
             switch (keyword)
             {
                 case "if":
-                    ParseIf(line, body, minIndent);
-                    break;
+                    return ParseIf(line, body, minIndent);
                 case "set":
                 case "declare":
-                    ParseAssignment(line, keyword, body);
-                    break;
+                    var match = AssignmentPattern().Match(body);
+                    if (!match.Success)
+                    {
+                        Error(line.Number, $"Expected <<{keyword} $name to value>>.");
+                        return null;
+                    }
+
+                    var assignment = new DialogueStatement(
+                        keyword == "set" ? Kind.Set : Kind.Declare,
+                        line.Number
+                    )
+                    {
+                        Name = match.Groups[1].Value,
+                        Value = Expression(match.Groups[2].Value, line.Number),
+                    };
+                    if (keyword == "set")
+                    {
+                        return assignment;
+                    }
+
+                    _declarations.Add(assignment);
+                    return null;
                 case "jump":
                     if (!NodeNamePattern().IsMatch(body))
                     {
                         Error(line.Number, "<<jump>> needs a node title, e.g. <<jump Start>>.");
-                        break;
+                        return null;
                     }
 
-                    _nodeReferences.Add((body, line.Number));
-                    Emit(
-                        new DialogueInstruction(DialogueOpCode.RunNode, line.Number) { Name = body }
-                    );
-                    break;
+                    _references.Add((body, line.Number));
+                    return new DialogueStatement(Kind.Jump, line.Number) { Name = body };
                 case "stop":
-                    Emit(new DialogueInstruction(DialogueOpCode.Stop, line.Number));
-                    break;
+                    return new DialogueStatement(Kind.Stop, line.Number);
                 case "":
                     Error(line.Number, "Expected a command name after '<<'.");
-                    break;
+                    return null;
                 default:
-                    var args = SplitArguments(body)
-                        .Select(arg => Template(arg, line.Number))
-                        .ToList();
-                    Emit(
-                        new DialogueInstruction(DialogueOpCode.Event, line.Number)
-                        {
-                            Name = keyword,
-                            Args = [.. args.OfType<DialogueTextTemplate>()],
-                        }
-                    );
-                    break;
+                    return new DialogueStatement(Kind.Event, line.Number)
+                    {
+                        Name = keyword,
+                        Args =
+                        [
+                            .. ArgumentPattern()
+                                .Matches(body)
+                                .Select(arg => Text(Unquote(arg.Value), line.Number)),
+                        ],
+                    };
             }
         }
 
         // <<if>> … [<<elseif>> …]* [<<else>> …] <<endif>>. Indentation inside is free.
-        private void ParseIf(BodyLine ifLine, string condition, int minIndent)
+        private DialogueStatement ParseIf(BodyLine ifLine, string condition, int minIndent)
         {
-            var endLabel = NewLabel();
+            var branches = new List<DialogueStatement>();
             var line = ifLine;
             var keyword = "if";
             while (true)
             {
-                var nextLabel = NewLabel();
-                if (keyword != "else")
+                if (keyword != "else" && condition.Length == 0)
                 {
-                    if (condition.Length == 0)
-                    {
-                        Error(line.Number, $"<<{keyword}>> needs a condition.");
-                    }
-
-                    Emit(
-                        new DialogueInstruction(DialogueOpCode.JumpIfFalse, line.Number)
-                        {
-                            Expression =
-                                condition.Length > 0 ? Expression(condition, line.Number) : null,
-                            Target = nextLabel,
-                        }
-                    );
+                    Error(line.Number, $"<<{keyword}>> needs a condition.");
                 }
 
-                ParseBlock(minIndent, inIf: true);
-                Emit(new DialogueInstruction(DialogueOpCode.Jump, 0) { Target = endLabel });
-                MarkLabel(nextLabel);
+                branches.Add(
+                    new DialogueStatement(Kind.Branch, line.Number)
+                    {
+                        Value =
+                            keyword == "else" || condition.Length == 0
+                                ? null
+                                : Expression(condition, line.Number),
+                        Body = ParseBlock(minIndent, inIf: true),
+                    }
+                );
 
                 // ParseBlock stopped at the end, at a dedent, or at <<elseif>>/<<else>>/<<endif>>.
                 if (_position >= _lines.Count || _lines[_position].Indent < minIndent)
@@ -456,7 +383,7 @@ public static partial class DialogueCompiler
                 condition = CommandBody(line, keyword) ?? "";
             }
 
-            MarkLabel(endLabel);
+            return new DialogueStatement(Kind.If, ifLine.Number) { Body = branches };
         }
 
         // The text after the keyword of "<<keyword …>>", or null (with an error) without ">>".
@@ -471,245 +398,130 @@ public static partial class DialogueCompiler
             return line.Text[2..^2].Trim()[keyword.Length..].Trim();
         }
 
-        private void ParseAssignment(BodyLine line, string keyword, string body)
-        {
-            var match = AssignmentPattern().Match(body);
-            if (!match.Success)
-            {
-                Error(line.Number, $"Expected <<{keyword} $name to value>>.");
-                return;
-            }
-
-            var name = match.Groups[1].Value;
-            if (Expression(match.Groups[2].Value, line.Number) is not { } value)
-            {
-                return;
-            }
-
-            if (keyword == "declare")
-            {
-                _declarations.Add((name, value, line.Number));
-            }
-            else
-            {
-                Emit(
-                    new DialogueInstruction(DialogueOpCode.Set, line.Number)
-                    {
-                        Name = name,
-                        Expression = value,
-                    }
-                );
-            }
-        }
-
-        private DialogueExpression? Expression(string text, int line)
+        // Compiles with compile, turning a syntax error into an error at the line.
+        private T Compile<T>(
+            string text,
+            int line,
+            Func<string, ICollection<string>, T> compile,
+            T fallback,
+            string prefix = ""
+        )
         {
             try
             {
                 var visited = new List<string>();
-                var expression = DialogueExpressionParser.Parse(text, visited);
-                _nodeReferences.AddRange(visited.Select(node => (node, line)));
-                return expression;
+                var compiled = compile(text, visited);
+                _references.AddRange(visited.Select(node => (node, line)));
+                return compiled;
             }
-            catch (FormatException e)
+            catch (DialogueException e)
             {
-                Error(line, $"In '{text.Trim()}': {e.Message}");
-                return null;
+                Error(line, prefix + e.Message);
+                return fallback;
             }
         }
 
-        private DialogueTextTemplate? Template(string text, int line)
+        private Func<DialogueSession, object> Expression(string text, int line)
         {
-            try
-            {
-                var visited = new List<string>();
-                var template = DialogueTextTemplate.Parse(text, visited);
-                _nodeReferences.AddRange(visited.Select(node => (node, line)));
-                return template;
-            }
-            catch (FormatException e)
-            {
-                Error(line, e.Message);
-                return null;
-            }
+            return Compile(
+                text,
+                line,
+                DialogueExpressionParser.Parse,
+                _ => false,
+                $"In '{text.Trim()}': "
+            );
         }
 
-        private void Emit(DialogueInstruction instruction)
+        private Func<DialogueSession, string> Text(string text, int line)
         {
-            _code.Add(instruction);
-        }
-
-        private int NewLabel()
-        {
-            _labels.Add(-1);
-            return _labels.Count - 1;
-        }
-
-        private void MarkLabel(int label)
-        {
-            _labels[label] = _code.Count;
+            return Compile(text, line, DialogueExpressionParser.ParseText, _ => "");
         }
 
         private void Error(int line, string message)
         {
-            _errors.Add(new DialogueError(sourceName, line, message));
+            _errors.Add($"{sourceName}:{line}: {message}");
         }
     }
 
     // "<<name args>>" → "name"; null for anything else.
     private static string? CommandKeyword(string text)
     {
-        if (!text.StartsWith("<<"))
-        {
-            return null;
-        }
+        var match = CommandPattern().Match(text);
+        return match.Success ? match.Groups[1].Value : null;
+    }
 
-        var inner = text[2..].TrimStart();
-        var end = 0;
-        while (end < inner.Length && (char.IsLetterOrDigit(inner[end]) || inner[end] == '_'))
-        {
-            end++;
-        }
-
-        return inner[..end];
+    private static bool IsBlank(string line)
+    {
+        return StripComment(line).Trim().Length == 0;
     }
 
     // Removes a "//" comment that isn't escaped or inside a string.
     private static string StripComment(string line)
     {
-        var inString = false;
-        for (var i = 0; i < line.Length - 1; i++)
-        {
-            switch (line[i])
-            {
-                case '\\':
-                    i++;
-                    break;
-                case '"':
-                    inString = !inString;
-                    break;
-                case '/' when line[i + 1] == '/' && !inString:
-                    return line[..i];
-            }
-        }
-
-        return line;
+        return CommentPattern().Match(line).Groups[1].Value;
     }
 
     // Splits trailing "#tag" words off a line. "#line:id" also sets the line id.
     private static (string Text, IReadOnlyList<string> Tags, string LineId) SplitTags(string text)
     {
-        var start = -1;
-        var depth = 0;
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (c == '\\')
-            {
-                i++;
-            }
-            else if (c == '{')
-            {
-                depth++;
-            }
-            else if (c == '}')
-            {
-                depth--;
-            }
-            else if (c == '#' && depth == 0 && (i == 0 || char.IsWhiteSpace(text[i - 1])))
-            {
-                start = i;
-                break;
-            }
-        }
-
-        if (start < 0)
+        var match = TagsPattern().Match(text);
+        if (!match.Success)
         {
             return (text, [], "");
         }
 
-        var tags = text[start..]
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Select(tag => tag.TrimStart('#'))
-            .Where(tag => tag.Length > 0)
-            .ToList();
+        string[] tags =
+        [
+            .. match
+                .Groups[2]
+                .Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Select(tag => tag.TrimStart('#'))
+                .Where(tag => tag.Length > 0),
+        ];
         var lineId = tags.FirstOrDefault(tag => tag.StartsWith("line:"))?["line:".Length..] ?? "";
-        return (text[..start].TrimEnd(), tags, lineId);
+        return (match.Groups[1].Value.TrimEnd(), tags, lineId);
     }
 
-    // The ':' after a speaker's name: the first unescaped one outside braces that is followed
-    // by whitespace, so "It's 5:30" has no speaker.
-    private static int FindSpeakerColon(string text)
+    // Removes the quotes around the quoted parts of a command argument.
+    private static string Unquote(string argument)
     {
-        for (var i = 0; i < text.Length; i++)
-        {
-            switch (text[i])
-            {
-                case '\\':
-                case '{':
-                    return -1;
-                case ':' when i + 1 == text.Length || char.IsWhiteSpace(text[i + 1]):
-                    return i;
-            }
-        }
-
-        return -1;
+        return ArgumentPartPattern()
+            .Replace(argument, part =>
+                part.Value[0] != '"' ? part.Value
+                : part.Value.Length > 1 && part.Value[^1] == '"' ? part.Value[1..^1]
+                : part.Value[1..]
+            );
     }
 
-    // Splits command arguments on whitespace; a quoted argument may contain spaces.
-    private static List<string> SplitArguments(string text)
-    {
-        var args = new List<string>();
-        var current = new System.Text.StringBuilder();
-        var inQuotes = false;
-        var hasArg = false;
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (c == '\\' && i + 1 < text.Length)
-            {
-                current.Append(c).Append(text[++i]);
-                hasArg = true;
-            }
-            else if (c == '"')
-            {
-                inQuotes = !inQuotes;
-                hasArg = true;
-            }
-            else if (char.IsWhiteSpace(c) && !inQuotes)
-            {
-                if (hasArg)
-                {
-                    args.Add(current.ToString());
-                    current.Clear();
-                    hasArg = false;
-                }
-            }
-            else
-            {
-                if (c == '{')
-                {
-                    // Keep an interpolation whole, even if it contains spaces.
-                    var end = DialogueTextTemplate.FindClosingBrace(text, i);
-                    if (end > i)
-                    {
-                        current.Append(text, i, end - i + 1);
-                        i = end;
-                        hasArg = true;
-                        continue;
-                    }
-                }
+    private const string Quoted = @"""(?:\\.|[^""\\])*""?";
+    private const string Braced = @"\{(?:" + Quoted + @"|[^}""])*\}";
 
-                current.Append(c);
-                hasArg = true;
-            }
-        }
+    [GeneratedRegex(@"^\$(\w+)\s*(?:\bto\b|=)\s*(.+?)(?:\s+as\s+\w+)?$")]
+    private static partial Regex AssignmentPattern();
 
-        if (hasArg)
-        {
-            args.Add(current.ToString());
-        }
+    [GeneratedRegex(@"^<<\s*(\w*)")]
+    private static partial Regex CommandPattern();
 
-        return args;
-    }
+    [GeneratedRegex(@"^[\w.]+$")]
+    private static partial Regex NodeNamePattern();
+
+    // Everything before a "//" that isn't escaped or inside a string.
+    [GeneratedRegex(@"^((?:\\.?|" + Quoted + @"|[^/""\\]|/(?!/))*)")]
+    private static partial Regex CommentPattern();
+
+    // "Name: " at the start of a line: the first ':' followed by whitespace, with no escape
+    // or interpolation before it, so "It's 5:30" has no speaker.
+    [GeneratedRegex(@"^((?:[^\\{:]|:(?!\s|$))+):(?:\s|$)")]
+    private static partial Regex SpeakerPattern();
+
+    // The first unescaped '#' after whitespace and outside braces starts the tags.
+    [GeneratedRegex(@"^((?:\\.|\{[^}]*\}|[^\\{])*?)(?<!\S)(#.*)$")]
+    private static partial Regex TagsPattern();
+
+    // A command argument: whitespace separates them, except inside quotes or braces.
+    [GeneratedRegex(@"(?:\\.|" + Quoted + "|" + Braced + @"|[^\s""])+")]
+    private static partial Regex ArgumentPattern();
+
+    [GeneratedRegex(@"\\.|" + Quoted + "|" + Braced)]
+    private static partial Regex ArgumentPartPattern();
 }

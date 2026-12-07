@@ -3,56 +3,143 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using Ouranos.Foundry.Features.Dialogue.Types;
+using Kind = Ouranos.Foundry.Features.Dialogue.Types.DialogueStatement.Kind;
 
 namespace Ouranos.Foundry.Features.Dialogue.Utils;
 
 /// <summary>
-/// Runs a <c>DialogueProgram</c> one step at a time, without the engine. Each call runs until
-/// the dialogue shows a line, presents choices, raises an event or ends, and returns which.
-/// <c>DialogueRunner</c> wraps it for the scene tree.
+/// Runs <c>DialogueProgram</c>s without the engine, and holds what outlives a dialogue: the
+/// variables, visit counts and functions. <c>Start</c>, <c>Continue</c> and <c>Choose</c> run
+/// until the dialogue shows <c>CurrentLine</c>, presents <c>CurrentChoices</c>, raises
+/// <c>CurrentEvent</c> or ends. <c>DialogueRunner</c> wraps it for the scene tree.
 /// <para>
-/// Errors at run time (a type mismatch, an unset variable) end the dialogue and throw a
-/// <c>DialogueException</c> that names the node and line.
+/// Values are <c>double</c>, <c>bool</c> or <c>string</c>. A mistake at run time (a type
+/// mismatch, an unset variable) ends the dialogue and throws a <c>DialogueException</c> that
+/// starts with <c>source:line:</c>, like a compile error.
 /// </para>
 /// </summary>
-public sealed class DialogueSession(DialogueProgram program, IDialogueHost host)
+public sealed class DialogueSession
 {
     // A node that loops without showing anything would otherwise hang the game.
-    private const int MaxInstructionsPerStep = 100_000;
+    private const int MaxStepsWithoutOutput = 100_000;
 
-    private readonly List<(DialogueChoice Choice, int Target)> _options = [];
-    private readonly Dictionary<string, DialogueTextTemplate> _translations = [];
-    private IReadOnlyList<DialogueInstruction> _code = [];
-    private int _pc;
+    private static readonly Type[] FunctionTypes =
+    [
+        typeof(double),
+        typeof(float),
+        typeof(int),
+        typeof(long),
+        typeof(bool),
+        typeof(string),
+    ];
 
-    public DialogueProgram Program => program;
+    private readonly Stack<IEnumerator<DialogueStatement>> _blocks = new();
+    private DialogueProgram? _program;
+    private IReadOnlyList<DialogueStatement> _options = [];
+    private int _line;
 
-    public DialogueStep Step { get; private set; } = DialogueStep.Ended;
+    public DialogueSession()
+    {
+        ReadVariable = name => Variables.GetValueOrDefault(name);
+        WriteVariable = (name, value) => Variables[name] = value;
+        RegisterFunction("visited", (string node) => Visits.GetValueOrDefault(node) > 0);
+        RegisterFunction("visited_count", (string node) => Visits.GetValueOrDefault(node));
+    }
 
-    public bool IsRunning => Step != DialogueStep.Ended;
+    /// <summary>The variables, named without the <c>$</c>: numbers, bools and strings.</summary>
+    public Dictionary<string, object> Variables { get; } = [];
+
+    /// <summary>How many times the dialogue has left each node.</summary>
+    public Dictionary<string, int> Visits { get; } = [];
+
+    /// <summary>The functions scripts can call, taking and returning values.</summary>
+    public Dictionary<string, Func<object[], object>> Functions { get; } = [];
+
+    /// <summary>How scripts read a variable; null means unset. Defaults to <c>Variables</c>.</summary>
+    public Func<string, object?> ReadVariable { get; set; }
+
+    /// <summary>How scripts write a variable. Defaults to <c>Variables</c>.</summary>
+    public Action<string, object> WriteVariable { get; set; }
+
+    /// <summary>
+    /// The translation of a <c>#line:</c> id, or null to use the script's text. A translation
+    /// may use <c>{…}</c> interpolation like the script.
+    /// </summary>
+    public Func<string, string?> Localize { get; set; } = _ => null;
+
+    /// <summary>Called whenever a node starts, including the first one.</summary>
+    public Action<string>? NodeStarted { get; set; }
+
+    public bool IsRunning => CurrentNode.Length > 0;
 
     /// <summary>The node being run, or empty when not running.</summary>
     public string CurrentNode { get; private set; } = "";
 
-    /// <summary>The line shown, while <c>Step</c> is <c>Line</c>.</summary>
+    /// <summary>The line being shown, if any; call <c>Continue</c>.</summary>
     public DialogueLine? CurrentLine { get; private set; }
 
-    /// <summary>Every option of the choice, while <c>Step</c> is <c>Choices</c>.</summary>
+    /// <summary>Every option of the choice being presented, if any; call <c>Choose</c>.</summary>
     public IReadOnlyList<DialogueChoice> CurrentChoices { get; private set; } = [];
 
-    /// <summary>The event raised, while <c>Step</c> is <c>Event</c>.</summary>
+    /// <summary>The event raised, if any; call <c>Continue</c> once it's handled.</summary>
     public DialogueEvent? CurrentEvent { get; private set; }
 
-    /// <summary>Raised whenever a node starts, including the first one.</summary>
-    public event Action<string>? NodeStarted;
+    /// <summary>
+    /// Adds or replaces a function scripts can call, e.g. <c>has_item("key")</c>. Its
+    /// parameters and result may be <c>double</c>, <c>float</c>, <c>int</c>, <c>long</c>,
+    /// <c>bool</c> or <c>string</c>; parameters with default values are optional.
+    /// </summary>
+    public void RegisterFunction(string name, Delegate function)
+    {
+        var parameters = function.Method.GetParameters();
+        if (
+            !parameters
+                .Select(parameter => parameter.ParameterType)
+                .Append(function.Method.ReturnType)
+                .All(FunctionTypes.Contains)
+        )
+        {
+            throw new ArgumentException(
+                $"Dialogue function '{name}' must take and return double, float, int, long, bool or string.",
+                nameof(function)
+            );
+        }
+
+        var required = parameters.Count(parameter => !parameter.HasDefaultValue);
+        Functions[name] = args =>
+        {
+            if (args.Length < required || args.Length > parameters.Length)
+            {
+                throw new DialogueException(
+                    $"{name}() takes {(required < parameters.Length ? $"{required} to " : "")}{parameters.Length} arguments, not {args.Length}."
+                );
+            }
+
+            var values = parameters.Select(
+                (parameter, i) =>
+                    i < args.Length
+                        ? ToParameter(args[i], parameter.ParameterType, name)
+                        : parameter.DefaultValue
+            );
+            try
+            {
+                return ToValue(function.DynamicInvoke([.. values])!);
+            }
+            catch (TargetInvocationException e) when (e.InnerException is { } inner)
+            {
+                throw new DialogueException($"{name}() failed: {inner.Message}");
+            }
+        };
+    }
 
     /// <summary>
     /// Starts at <paramref name="node"/>, after giving every <c>&lt;&lt;declare&gt;&gt;</c>d
     /// variable that has no value yet its declared value. Throws an
     /// <c>ArgumentException</c> for a program with errors or an unknown node.
     /// </summary>
-    public DialogueStep Start(string node)
+    public void Start(DialogueProgram program, string node)
     {
         if (!program.IsValid)
         {
@@ -66,40 +153,28 @@ public sealed class DialogueSession(DialogueProgram program, IDialogueHost host)
             throw new ArgumentException($"The dialogue has no node called '{node}'.");
         }
 
-        Clear();
-        foreach (var (name, value, line) in program.Declarations)
-        {
-            if (!host.TryGetVariable(name, out _))
-            {
-                Guard(line, "<<declare>>", () => host.SetVariable(name, value(host)));
-            }
-        }
-
-        Step = DialogueStep.Line; // Running, until Run decides.
+        Stop();
+        _program = program;
         Enter(node);
-        return Run();
+        _blocks.Push(program.Declarations.GetEnumerator());
+        Run();
     }
 
     /// <summary>Continues after a line or an event.</summary>
-    public DialogueStep Continue()
+    public void Continue()
     {
-        if (Step is not (DialogueStep.Line or DialogueStep.Event))
+        if (CurrentLine is null && CurrentEvent is null)
         {
-            throw new InvalidOperationException($"Can't continue while the step is {Step}.");
+            throw new InvalidOperationException("There's no line or event to continue from.");
         }
 
-        return Run();
+        Run();
     }
 
     /// <summary>Picks the choice with this <c>DialogueChoice.Index</c>; it must be available.</summary>
-    public DialogueStep Choose(int index)
+    public void Choose(int index)
     {
-        if (Step != DialogueStep.Choices)
-        {
-            throw new InvalidOperationException("There's no choice to make.");
-        }
-
-        if (index < 0 || index >= _options.Count || !_options[index].Choice.IsAvailable)
+        if (index < 0 || index >= CurrentChoices.Count || !CurrentChoices[index].IsAvailable)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(index),
@@ -107,8 +182,8 @@ public sealed class DialogueSession(DialogueProgram program, IDialogueHost host)
             );
         }
 
-        _pc = _options[index].Target;
-        return Run();
+        _blocks.Push(_options[index].Body.GetEnumerator());
+        Run();
     }
 
     /// <summary>Ends the dialogue. The current node counts as visited.</summary>
@@ -116,194 +191,217 @@ public sealed class DialogueSession(DialogueProgram program, IDialogueHost host)
     {
         if (IsRunning)
         {
-            End();
+            Visits[CurrentNode] = Visits.GetValueOrDefault(CurrentNode) + 1;
+            Reset();
         }
     }
 
-    private DialogueStep Run()
+    internal object GetVariable(string name)
     {
-        Clear();
-        for (var executed = 0; executed < MaxInstructionsPerStep; executed++)
-        {
-            if (_pc >= _code.Count)
-            {
-                return End();
-            }
-
-            var instruction = _code[_pc++];
-            var stop = Guard(instruction.SourceLine, CurrentNode, () => Execute(instruction));
-            if (stop is { } step)
-            {
-                return step;
-            }
-        }
-
-        var node = CurrentNode;
-        Step = DialogueStep.Ended;
-        throw new DialogueException(
-            $"Ran {MaxInstructionsPerStep} steps without showing anything; is there an endless <<jump>> loop?"
-        )
-        {
-            Node = node,
-        };
+        return ToValue(
+            ReadVariable(name)
+                ?? throw new DialogueException(
+                    $"${name} has no value. Declare it with <<declare ${name} = …>> or set it from the game."
+                )
+        );
     }
 
-    // Runs one instruction; returns the step to stop at, or null to keep going.
-    private DialogueStep? Execute(DialogueInstruction instruction)
+    internal object Call(string name, object[] args)
     {
-        switch (instruction.Op)
-        {
-            case DialogueOpCode.Line:
-                CurrentLine = new DialogueLine(
-                    instruction.Speaker,
-                    Render(instruction),
-                    instruction.Tags,
-                    instruction.LineId
-                );
-                return Step = DialogueStep.Line;
-
-            case DialogueOpCode.Option:
-                var available = instruction.Expression?.Invoke(host).AsBool() ?? true;
-                var choice = new DialogueChoice(
-                    _options.Count,
-                    Render(instruction),
-                    available,
-                    instruction.Tags,
-                    instruction.LineId
-                );
-                _options.Add((choice, instruction.Target));
-                return null;
-
-            case DialogueOpCode.ShowOptions:
-                if (!_options.Any(option => option.Choice.IsAvailable))
-                {
-                    _options.Clear();
-                    return null;
-                }
-
-                CurrentChoices = [.. _options.Select(option => option.Choice)];
-                return Step = DialogueStep.Choices;
-
-            case DialogueOpCode.Jump:
-                _pc = instruction.Target;
-                return null;
-
-            case DialogueOpCode.JumpIfFalse:
-                if (!instruction.Expression!(host).AsBool())
-                {
-                    _pc = instruction.Target;
-                }
-
-                return null;
-
-            case DialogueOpCode.Set:
-                Assign(instruction.Name, instruction.Expression!(host));
-                return null;
-
-            case DialogueOpCode.Event:
-                CurrentEvent = new DialogueEvent(
-                    instruction.Name,
-                    [.. instruction.Args.Select(arg => arg.Render(host))]
-                );
-                return Step = DialogueStep.Event;
-
-            case DialogueOpCode.RunNode:
-                host.MarkVisited(CurrentNode);
-                Enter(instruction.Name);
-                return null;
-
-            default:
-                return End();
-        }
-    }
-
-    private void Assign(string name, DialogueValue value)
-    {
-        if (host.TryGetVariable(name, out var current) && current.Type != value.Type)
-        {
-            throw new DialogueException(
-                $"${name} holds a {current.Type.ToString().ToLowerInvariant()}; it can't be set to {value.Describe()}."
+        return Functions.TryGetValue(name, out var function)
+            ? function(args)
+            : throw new DialogueException(
+                $"Unknown function '{name}'. Register it with DialogueRunner.RegisterFunction."
             );
-        }
-
-        host.SetVariable(name, value);
     }
 
-    // The line's translation when its #line: id has one, else the script's text.
-    private string Render(DialogueInstruction instruction)
+    // Numbers of any type become doubles.
+    private static object ToValue(object value)
     {
-        if (instruction.LineId.Length > 0 && host.Localize(instruction.LineId) is { } translated)
+        return value is bool or string ? value : Convert.ToDouble(value);
+    }
+
+    private static object? ToParameter(object value, Type type, string function)
+    {
+        if (type == typeof(string))
         {
-            if (!_translations.TryGetValue(translated, out var template))
+            return DialogueExpressionParser.Text(value);
+        }
+
+        if (type == typeof(bool))
+        {
+            return DialogueExpressionParser.Bool(value);
+        }
+
+        var number = DialogueExpressionParser.Number(value);
+        return type == typeof(double) || type == typeof(float) || number == Math.Floor(number)
+            ? Convert.ChangeType(number, type)
+            : throw new DialogueException($"{function}() needs a whole number, not {number}.");
+    }
+
+    private void Run()
+    {
+        CurrentLine = null;
+        CurrentChoices = [];
+        CurrentEvent = null;
+        try
+        {
+            for (var steps = 0; IsRunning && !HasOutput(); steps++)
             {
-                try
-                {
-                    template = DialogueTextTemplate.Parse(translated);
-                }
-                catch (FormatException e)
+                if (steps == MaxStepsWithoutOutput)
                 {
                     throw new DialogueException(
-                        $"The translation of '{instruction.LineId}' is invalid: {e.Message}"
+                        $"Ran {steps} steps without showing anything; is there an endless <<jump>> loop?"
                     );
                 }
 
-                _translations[translated] = template;
+                if (_blocks.Count == 0)
+                {
+                    Stop();
+                }
+                else if (_blocks.Peek().MoveNext())
+                {
+                    Execute(_blocks.Peek().Current);
+                }
+                else
+                {
+                    _blocks.Pop();
+                }
             }
+        }
+        catch (DialogueException e)
+        {
+            Reset();
+            throw new DialogueException($"{_program!.Source}:{_line}: {e.Message}");
+        }
+    }
 
-            return template.Render(host);
+    private bool HasOutput()
+    {
+        return CurrentLine is not null || CurrentChoices.Count > 0 || CurrentEvent is not null;
+    }
+
+    private void Execute(DialogueStatement statement)
+    {
+        _line = statement.Line;
+        switch (statement.Type)
+        {
+            case Kind.Line:
+                CurrentLine = new DialogueLine(
+                    statement.Name,
+                    Render(statement),
+                    statement.Tags,
+                    statement.LineId
+                );
+                break;
+
+            case Kind.Choice:
+                var choices = statement.Body.Select(
+                    (option, i) =>
+                        new DialogueChoice(
+                            i,
+                            Render(option),
+                            IsTrue(option),
+                            option.Tags,
+                            option.LineId
+                        )
+                );
+                _options = statement.Body;
+                CurrentChoices = [.. choices];
+                if (!CurrentChoices.Any(choice => choice.IsAvailable))
+                {
+                    CurrentChoices = [];
+                }
+
+                break;
+
+            case Kind.If:
+                if (statement.Body.FirstOrDefault(IsTrue) is { } branch)
+                {
+                    _blocks.Push(branch.Body.GetEnumerator());
+                }
+
+                break;
+
+            case Kind.Set:
+            case Kind.Declare:
+                var value = statement.Value!(this);
+                var current = ReadVariable(statement.Name);
+                if (current is not null && statement.Type == Kind.Declare)
+                {
+                    break;
+                }
+
+                if (current is not null && ToValue(current).GetType() != value.GetType())
+                {
+                    throw new DialogueException(
+                        $"${statement.Name} holds {DialogueExpressionParser.Describe(current)}; it can't be set to {DialogueExpressionParser.Describe(value)}."
+                    );
+                }
+
+                WriteVariable(statement.Name, value);
+                break;
+
+            case Kind.Event:
+                CurrentEvent = new DialogueEvent(
+                    statement.Name,
+                    [.. statement.Args.Select(arg => arg(this))]
+                );
+                break;
+
+            case Kind.Jump:
+                Stop();
+                Enter(statement.Name);
+                break;
+
+            default:
+                Stop();
+                break;
+        }
+    }
+
+    // An option or branch without a condition always holds.
+    private bool IsTrue(DialogueStatement statement)
+    {
+        _line = statement.Line;
+        return statement.Value is null || DialogueExpressionParser.Bool(statement.Value(this));
+    }
+
+    // The translation when the line's #line: id has one, else the script's text.
+    private string Render(DialogueStatement statement)
+    {
+        _line = statement.Line;
+        if (statement.LineId.Length == 0 || Localize(statement.LineId) is not { } translation)
+        {
+            return statement.Text!(this);
         }
 
-        return instruction.Text?.Render(host) ?? "";
+        try
+        {
+            return DialogueExpressionParser.ParseText(translation)(this);
+        }
+        catch (DialogueException e)
+        {
+            throw new DialogueException(
+                $"The translation of '{statement.LineId}' is invalid: {e.Message}"
+            );
+        }
     }
 
     private void Enter(string node)
     {
         CurrentNode = node;
-        _code = program.Nodes[node];
-        _pc = 0;
+        _blocks.Clear();
+        _blocks.Push(_program!.Nodes[node].GetEnumerator());
         NodeStarted?.Invoke(node);
     }
 
-    private DialogueStep End()
+    private void Reset()
     {
-        host.MarkVisited(CurrentNode);
-        Clear();
         CurrentNode = "";
-        _code = [];
-        return Step = DialogueStep.Ended;
-    }
-
-    private void Clear()
-    {
         CurrentLine = null;
         CurrentChoices = [];
         CurrentEvent = null;
-        _options.Clear();
-    }
-
-    // Runs an action, ending the dialogue and adding the node and line to its errors.
-    private T? Guard<T>(int line, string node, Func<T?> action)
-    {
-        try
-        {
-            return action();
-        }
-        catch (DialogueException e) when (e.Node is null)
-        {
-            Clear();
-            CurrentNode = "";
-            _code = [];
-            Step = DialogueStep.Ended;
-            throw new DialogueException(e.Message) { Node = node, Line = line };
-        }
-    }
-
-    private void Guard(int line, string node, Action action)
-    {
-        Guard<object>(line, node, () =>
-        {
-            action();
-            return null;
-        });
+        _blocks.Clear();
     }
 }
