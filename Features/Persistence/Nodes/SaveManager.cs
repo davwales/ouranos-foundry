@@ -230,6 +230,31 @@ public partial class SaveManager : Node
         return RestorePresent().Count == 0;
     }
 
+    /// <summary>
+    /// Takes the state of every saveable present into the held data, without writing a file.
+    /// Call it before leaving a scene whose state should be there on the way back (travel
+    /// between levels): its nodes are restored from it, and the next <c>Save</c> includes it.
+    /// Returns false when a saveable fails to save; the others are still captured.
+    /// </summary>
+    public bool Capture()
+    {
+        var succeeded = true;
+        foreach (var (key, saveable) in CollectSaveables())
+        {
+            try
+            {
+                _data[key] = saveable.Save();
+            }
+            catch (Exception e)
+            {
+                GD.PushError($"SaveManager: capturing '{key}' failed: {e}");
+                succeeded = false;
+            }
+        }
+
+        return succeeded;
+    }
+
     /// <summary>Forgets the held data, e.g. when a new game starts.</summary>
     public void ClearData()
     {

@@ -7,7 +7,7 @@ Save slots for any game state. Anything that implements `ISaveable` can be saved
 | Type | Kind | Role |
 |------|------|------|
 | `ISaveable` | interface (`Core/Types`) | `SaveKey`, `Save()` → `Dictionary<string, Variant>`, `Load(data)`. It lives in Core, so any feature can implement it without referencing this one. |
-| `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Forget(key)`, `ClearData()`. Static `Find(tree)`. |
+| `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Capture()`, `Forget(key)`, `ClearData()`. Static `Find(tree)`. |
 | `SaveSlotInfo` | record | A slot's header: `Version`, `SavedAt` (UTC) and the `Metadata` passed to `Save`. |
 
 ## Usage
@@ -73,7 +73,7 @@ func load(data: Dictionary) -> void:
     coins = data["coins"]
 ```
 
-`Save`, `Load`, `HasSave`, `DeleteSave`, `GetSlots`, `Forget`, `RestoreAll` and `ClearData` are callable from GDScript. `GetSlotHeader(slot)` is `GetSlotInfo` as a dictionary: `version`, `saved_at` (Unix seconds) and `metadata`, or empty when there is no readable save. `Register`, `Restore` and `Find` are C#-only; from GDScript use the group and `get_tree().get_first_node_in_group("save_manager")`.
+`Save`, `Load`, `HasSave`, `DeleteSave`, `GetSlots`, `Capture`, `Forget`, `RestoreAll` and `ClearData` are callable from GDScript. `GetSlotHeader(slot)` is `GetSlotInfo` as a dictionary: `version`, `saved_at` (Unix seconds) and `metadata`, or empty when there is no readable save. `Register`, `Restore` and `Find` are C#-only; from GDScript use the group and `get_tree().get_first_node_in_group("save_manager")`.
 
 ## Semantics
 
@@ -81,7 +81,7 @@ func load(data: Dictionary) -> void:
 - **Data.** `Save()` returns Variant-compatible values: numbers, strings, vectors, colours, packed arrays, and arrays and dictionaries of them. Godot objects and resources aren't saved. `Load` gets every value back with its type intact (an `int` stays an `int`, a `Vector2I` stays a `Vector2I`). Throw from `Load` when the data can't be used.
 - **Loading.** `Load` restores every saveable that has an entry in the slot and leaves the others alone. When a saveable throws, the others still load; `LoadFailed` then lists each failure as `key: message`. A slot that is missing, corrupt or from a newer version loads nothing.
 - **Absent saveables.** The manager keeps the data of the last save or load. An entry whose saveable isn't present (it belongs to another level, or hasn't spawned yet) is carried into the next save rather than dropped. Call `Forget(key)` for one that is gone for good (a destroyed enemy), and `ClearData()` when a new game starts.
-- **Restoring later.** With `RestoreOnEnter`, a group node is restored after its own `_Ready`, so start-up values (full health) don't replace the saved ones; a parent's `_Ready` runs later still and sees the restored state. A node that leaves the tree and enters it again is not restored a second time. Without it, call `Restore(saveable)` per saveable or `RestoreAll()` once the scene is in. The held data only changes on `Save` and `Load`, so save before leaving a level whose state should survive the trip.
+- **Restoring later.** With `RestoreOnEnter`, a group node is restored after its own `_Ready`, so start-up values (full health) don't replace the saved ones; a parent's `_Ready` runs later still and sees the restored state. A node that leaves the tree and enters it again is not restored a second time. Without it, call `Restore(saveable)` per saveable or `RestoreAll()` once the scene is in. The held data changes on `Save`, `Load` and `Capture()`: call `Capture()` before leaving a level whose state should be there on the way back (opened chests, a defeated boss), without writing a file.
 - **Settings and other separate files.** A manager saves and loads every node in its `SaveGroup`, so a second manager that only changes `SaveDirectory` still writes, and on `Load` rolls back, all game state. For a settings file, clear `SaveGroup` on that manager: it then handles only what you `Register` (e.g. the `AudioManager`). Alternatively give it a group of its own.
 - **Atomic writes.** A slot is written to `<slot>.json.tmp`, flushed to disk and renamed over the old file, so a crash mid-save leaves the previous save intact. A failed save writes nothing.
 - **Files.** Slots are `SaveDirectory/<slot>.FileExtension` (default `user://saves/<slot>.json`). A slot name must be a valid file name: `Save` and `Load` fail on any other, and `HasSave` and `DeleteSave` push an error and return false.
