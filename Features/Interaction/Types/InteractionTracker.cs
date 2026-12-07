@@ -12,6 +12,7 @@ namespace Ouranos.Foundry.Features.Interaction.Types;
 /// </summary>
 public sealed class InteractionTracker(Node interactor)
 {
+    private IInteractable? _focused;
     private double _held;
 
     public event Action<IInteractable?>? FocusChanged;
@@ -20,7 +21,9 @@ public sealed class InteractionTracker(Node interactor)
 
     public event Action<IInteractable>? Interacted;
 
-    public IInteractable? Focused { get; private set; }
+    /// <summary>The focused candidate. Null once it has been freed (a pickup that was used).</summary>
+    public IInteractable? Focused =>
+        _focused is GodotObject node && !GodotObject.IsInstanceValid(node) ? null : _focused;
 
     public bool IsHolding { get; private set; }
 
@@ -127,19 +130,14 @@ public sealed class InteractionTracker(Node interactor)
 
     private void SetFocus(IInteractable? focus)
     {
-        if (ReferenceEquals(focus, Focused))
+        if (ReferenceEquals(focus, _focused))
         {
             return;
         }
 
         Cancel();
-        // A focus that was freed (a pickup) can't be told it lost the focus.
-        if (Focused is not GodotObject previous || GodotObject.IsInstanceValid(previous))
-        {
-            Focused?.ExitFocus(interactor);
-        }
-
-        Focused = focus;
+        Focused?.ExitFocus(interactor);
+        _focused = focus;
         focus?.EnterFocus(interactor);
         FocusChanged?.Invoke(focus);
     }
