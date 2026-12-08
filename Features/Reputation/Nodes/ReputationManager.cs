@@ -180,10 +180,17 @@ public partial class ReputationManager : Node, ISaveable
     /// <summary>Replaces every change and pin. Saved scopes the manager doesn't have are ignored.</summary>
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
-        Ledger.Restore(
-            data[ChangesKey].AsGodotDictionary<string, float>(),
-            data[PinsKey].AsGodotDictionary<string, float>()
-        );
+        Ledger.Restore(ReadValues(data, ChangesKey), ReadValues(data, PinsKey));
+    }
+
+    private static Godot.Collections.Dictionary<string, float> ReadValues(
+        Godot.Collections.Dictionary<string, Variant> data,
+        string key
+    )
+    {
+        return data.TryGetValue(key, out var values)
+            ? values.AsGodotDictionary<string, float>()
+            : [];
     }
 
     private bool Check(StringName scope)
