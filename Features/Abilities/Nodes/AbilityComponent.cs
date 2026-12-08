@@ -476,10 +476,15 @@ public partial class AbilityComponent : Node
 
         if (cost > 0 && !CanPayCost(ability, cost))
         {
-            // A scaled charge stops growing at what can be paid for; a drained hold ends.
-            if (mode == ChargeCostMode.Drained)
+            // A scaled charge stops growing at what can be paid for; a drained hold ends,
+            // and one that never paid anything doesn't activate.
+            if (mode == ChargeCostMode.Drained && tracker.Time > 0)
             {
                 ReleaseCharge(ability.Id);
+            }
+            else if (mode == ChargeCostMode.Drained)
+            {
+                CancelCharge(ability.Id);
             }
 
             return;
