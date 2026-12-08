@@ -96,7 +96,7 @@ public partial class PlayerHealthBar : Control
         if (_lagFill > _mainFill + 0.001f)
         {
             _lagFill = Mathf.MoveToward(_lagFill, _mainFill, (float)delta / CatchUpDuration);
-            _lagBar!.Size = new Vector2(_lagFill * BarSize.X, BarSize.Y);
+            _lagBar?.Size = new Vector2(_lagFill * BarSize.X, BarSize.Y);
         }
     }
 

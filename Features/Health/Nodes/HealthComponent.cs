@@ -4,6 +4,7 @@ using System;
 using Godot;
 using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
 
@@ -273,8 +274,8 @@ public partial class HealthComponent : Node, ISaveable
             SignalName.HealthDecreased,
             amount,
             _currentHealth,
-            ToVariant(source),
-            ToVariant(damageType)
+            NullableVariant.From(source),
+            NullableVariant.From(damageType)
         );
         EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
 
@@ -291,7 +292,12 @@ public partial class HealthComponent : Node, ISaveable
         var restored = IsDead;
         _currentHealth += amount;
 
-        EmitSignal(SignalName.HealthIncreased, amount, _currentHealth, ToVariant(source));
+        EmitSignal(
+            SignalName.HealthIncreased,
+            amount,
+            _currentHealth,
+            NullableVariant.From(source)
+        );
         EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
 
         if (restored)
@@ -328,16 +334,5 @@ public partial class HealthComponent : Node, ISaveable
     void ISaveable.Load(Godot.Collections.Dictionary<string, Variant> data)
     {
         Deserialize(data);
-    }
-
-    /// <summary>Signals carry a missing object as Nil, which handlers receive as null.</summary>
-    private static Variant ToVariant(GodotObject? value)
-    {
-        if (value is null)
-        {
-            return default;
-        }
-
-        return value;
     }
 }

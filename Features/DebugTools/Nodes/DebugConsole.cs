@@ -477,7 +477,7 @@ public partial class DebugConsole : CanvasLayer
                 return;
         }
 
-        Input!.AcceptEvent();
+        Input?.AcceptEvent();
     }
 
     private void Print(string text, Color? color)
@@ -503,8 +503,8 @@ public partial class DebugConsole : CanvasLayer
 
     private void SetInputText(string text)
     {
-        Input!.Text = text;
-        Input.CaretColumn = text.Length;
+        Input?.Text = text;
+        Input?.CaretColumn = text.Length;
     }
 
     private static string CommonPrefix(IReadOnlyList<string> values)

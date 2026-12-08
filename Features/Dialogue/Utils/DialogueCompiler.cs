@@ -369,7 +369,7 @@ public static partial class DialogueCompiler
 
                 var previous = keyword;
                 line = _lines[_position++];
-                keyword = CommandKeyword(line.Text)!;
+                keyword = CommandKeyword(line.Text) ?? "";
                 if (keyword == "endif")
                 {
                     break;

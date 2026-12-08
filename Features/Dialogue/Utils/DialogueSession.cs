@@ -36,7 +36,7 @@ public sealed class DialogueSession
     ];
 
     private readonly Stack<IEnumerator<DialogueStatement>> _blocks = new();
-    private DialogueProgram? _program;
+    private DialogueProgram _program = new();
     private IReadOnlyList<DialogueStatement> _options = [];
     private int _line;
 
@@ -125,7 +125,10 @@ public sealed class DialogueSession
             );
             try
             {
-                return ToValue(function.DynamicInvoke([.. values])!);
+                return ToValue(
+                    function.DynamicInvoke([.. values])
+                        ?? throw new DialogueException($"{name}() returned nothing.")
+                );
             }
             catch (TargetInvocationException e) when (e.InnerException is { } inner)
             {
@@ -272,7 +275,7 @@ public sealed class DialogueSession
         catch (DialogueException e)
         {
             Reset();
-            throw new DialogueException($"{_program!.Source}:{_line}: {e.Message}");
+            throw new DialogueException($"{_program.Source}:{_line}: {e.Message}");
         }
     }
 
@@ -392,7 +395,7 @@ public sealed class DialogueSession
     {
         CurrentNode = node;
         _blocks.Clear();
-        _blocks.Push(_program!.Nodes[node].GetEnumerator());
+        _blocks.Push(_program.Nodes[node].GetEnumerator());
         NodeStarted?.Invoke(node);
     }
 

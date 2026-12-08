@@ -183,7 +183,7 @@ public partial class SoundPool : Node
 
     private static Voice Oldest(IEnumerable<Voice> voices)
     {
-        return voices.MinBy(voice => voice.Order)!;
+        return voices.OrderBy(voice => voice.Order).First();
     }
 
     private sealed class Voice(SoundPositioning kind, Node player)

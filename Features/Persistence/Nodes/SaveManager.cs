@@ -578,7 +578,11 @@ public partial class SaveManager : Node
     // the previous save intact.
     private static void WriteAtomically(string path, byte[] bytes)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (Path.GetDirectoryName(path) is { } directory)
+        {
+            Directory.CreateDirectory(directory);
+        }
+
         var tempPath = path + ".tmp";
         using (var stream = File.Create(tempPath))
         {

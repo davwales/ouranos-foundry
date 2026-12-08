@@ -128,7 +128,7 @@ public partial class FloatingHealthBar2D : Node2D
     private void UpdateFill(float current, float max)
     {
         float fill = max > 0f ? current / max : 0f;
-        _fillBar!.Size = new Vector2(BarSize.X * fill, BarSize.Y);
+        _fillBar?.Size = new Vector2(BarSize.X * fill, BarSize.Y);
     }
 
     private void StartFade()

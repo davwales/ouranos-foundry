@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Audio.Resources;
 
 namespace Ouranos.Foundry.Features.Audio.Nodes;
@@ -169,7 +170,7 @@ public partial class MusicPlayer : Node
             _current.FadeTo(1f, fade);
         }
 
-        EmitSignal(SignalName.TrackChanged, track!);
+        EmitSignal(SignalName.TrackChanged, NullableVariant.From(track));
     }
 
     private Channel StartChannel(AudioStream track, float fade)

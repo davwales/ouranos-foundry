@@ -55,18 +55,17 @@ public sealed partial class StainedGlassRegionDrawer : DebugDrawer
             return;
         }
 
-        if (_stainedGlassRects is null)
-        {
-            BuildStainedGlass(world, definitions);
-        }
-
-        foreach (var (rect, color) in _stainedGlassRects!)
+        _stainedGlassRects ??= BuildStainedGlass(world, definitions);
+        foreach (var (rect, color) in _stainedGlassRects)
         {
             canvas.DrawRect(rect, color);
         }
     }
 
-    private void BuildStainedGlass(WorldState world, GenerationDefinitions definitions)
+    private List<(Rect2, Color)> BuildStainedGlass(
+        WorldState world,
+        GenerationDefinitions definitions
+    )
     {
         var rects = new List<(Rect2, Color)>();
         var spacing = Mathf.Max(1, SampleSpacing);
@@ -95,6 +94,6 @@ public sealed partial class StainedGlassRegionDrawer : DebugDrawer
             }
         }
 
-        _stainedGlassRects = rects;
+        return rects;
     }
 }

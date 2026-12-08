@@ -109,11 +109,11 @@ public static class DebugCommands
         ArgumentNullException.ThrowIfNull(apply);
         ValidateName(name);
 
-        Toggle toggle;
+        Toggle? toggle;
         var member = new ToggleMember(apply);
         lock (Gate)
         {
-            if (!Toggles.TryGetValue(name, out toggle!))
+            if (!Toggles.TryGetValue(name, out toggle))
             {
                 toggle = new Toggle(name, initial);
                 Toggles[name] = toggle;
@@ -544,7 +544,7 @@ public static class DebugCommands
             if (_hasParams)
             {
                 var parameter = _parameters[^1];
-                var elementType = parameter.ParameterType.GetElementType()!;
+                var elementType = parameter.ParameterType.GetElementType() ?? typeof(object);
                 var rest = args.Skip(fixedCount).ToList();
                 var array = Array.CreateInstance(elementType, rest.Count);
                 for (var i = 0; i < rest.Count; i++)
@@ -645,14 +645,17 @@ public static class DebugCommands
 
         private static Variant ToVariant(string text)
         {
-            if (DebugArguments.TryConvert(text, typeof(long), out var integer))
+            if (
+                DebugArguments.TryConvert(text, typeof(long), out var value)
+                && value is long integer
+            )
             {
-                return (long)integer!;
+                return integer;
             }
 
-            if (DebugArguments.TryConvert(text, typeof(double), out var real))
+            if (DebugArguments.TryConvert(text, typeof(double), out value) && value is double real)
             {
-                return (double)real!;
+                return real;
             }
 
             return text.ToLowerInvariant() switch

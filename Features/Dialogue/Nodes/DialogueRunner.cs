@@ -121,7 +121,7 @@ public partial class DialogueRunner : Node, ISaveable
             : !graph.Program.IsValid ? "the graph has errors, see above"
             : !graph.Program.HasNode(node) ? $"the graph has no node '{node}'"
             : null;
-        if (problem is not null)
+        if (graph is null || problem is not null)
         {
             GD.PushError($"DialogueRunner '{Name}': {problem}.");
             return false;
@@ -133,7 +133,8 @@ public partial class DialogueRunner : Node, ISaveable
         EmitSignal(SignalName.DialogueStarted, node);
         if (generation == _generation) // Unless a handler stopped or restarted it.
         {
-            Pump(() => _session.Start(graph!.Program, node));
+            var program = graph.Program;
+            Pump(() => _session.Start(program, node));
         }
 
         return true;
@@ -327,9 +328,14 @@ public partial class DialogueRunner : Node, ISaveable
     /// </summary>
     protected virtual bool TryReadVariable(string name, out Variant value)
     {
-        var found = _session.Variables.TryGetValue(name, out var stored);
-        value = found ? ToVariant(stored!) : default;
-        return found;
+        if (_session.Variables.TryGetValue(name, out var stored))
+        {
+            value = ToVariant(stored);
+            return true;
+        }
+
+        value = default;
+        return false;
     }
 
     /// <summary>Writes a variable for <c>&lt;&lt;set&gt;&gt;</c> and <c>SetVariable</c>.</summary>

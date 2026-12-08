@@ -97,7 +97,8 @@ public static class DebugArguments
         {
             if (
                 Enum.TryParse(target, text, ignoreCase: true, out var parsed)
-                && (Enum.IsDefined(target, parsed!) || long.TryParse(text, integer, culture, out _))
+                && parsed is not null
+                && (Enum.IsDefined(target, parsed) || long.TryParse(text, integer, culture, out _))
             )
             {
                 value = parsed;
