@@ -8,7 +8,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 | [Audio](Features/Audio/README.md) | Pooled sound effects with polyphony limits, crossfading music and playlists, saved bus volumes |
 | [Camera](Features/Camera/README.md) | Camera follow with dead zone and look-ahead, trauma shake and level bounds for 2D and 3D |
 | [CharacterControllers](Features/CharacterControllers/README.md) | 2D character controller with swappable movement profiles (vector, kinetic, grid, rail, platformer) and an input abstraction |
-| [Combat](Features/Combat/README.md) | Hitboxes and hurtboxes for 2D and 3D with teams, a hit payload and invulnerability windows |
+| [Combat](Features/Combat/README.md) | Hitboxes, hurtboxes and swept projectiles for 2D and 3D with teams, a hit payload and invulnerability windows |
 | [DebugTools](Features/DebugTools/README.md) | In-game console with typed commands, history and completion, shared toggles and a watch overlay |
 | [Dialogue](Features/Dialogue/README.md) | Branching dialogue in a Yarn-style script, with a runner, variables and conditions, and a typewriter dialogue box |
 | [Health](Features/Health/README.md) | Health component with HUD bar, hearts, floating and grouped UI monitors |

@@ -1,6 +1,6 @@
 # Combat
 
-Hitboxes and hurtboxes for 2D and 3D: the areas, team filtering, hit payload and invulnerability window that every action game otherwise writes again. A hitbox delivers hits and a hurtbox reports them. Neither knows what a hit means, so damage, knockback, effects and sounds stay in your game:
+Hitboxes, hurtboxes and projectiles for 2D and 3D: the areas, team filtering, hit payload, invulnerability window and projectile flight that every action game otherwise writes again. A hitbox delivers hits and a hurtbox reports them. Neither knows what a hit means, so damage, knockback, effects and sounds stay in your game:
 
 ```csharp
 hurtbox.HitReceived += hit => health.Damage(hit.Amount, hit.Source as Node);
@@ -12,9 +12,11 @@ hurtbox.HitReceived += hit => health.Damage(hit.Amount, hit.Source as Node);
 |------|------|------|
 | `Hitbox2D` / `Hitbox3D` | Area2D / Area3D | Hits every hurtbox it overlaps while active: `Team`, `Damage`, `DamageType`, `Source`, `StartActive`, `RehitInterval`; `Activate`, `Deactivate`, `TryHit`, `SetDamage`, `SetTeam`, `SetSource`. |
 | `Hurtbox2D` / `Hurtbox3D` | Area2D / Area3D | Can be hit: `Team`, `InvulnerabilityDuration`; `ReceiveHit`, `StartInvulnerability`, `EndInvulnerability`, `SetTeam`. |
+| `Projectile2D` / `Projectile3D` | Node2D / Node3D | Flies a child hitbox: `Speed`, `MaxRange`, `Lifetime`, `Pierce`, `Gravity`, `WorldMask`, `FreeOnStop`; `Launch`; signals `Hit`, `Blocked`, `Expired`. |
 | `HitData` | Resource | One hit: `Amount`, `DamageType`, `Source`, `Hitbox`, `Hurtbox`. Created by the hitbox. |
 | `HitTracker<T>` | class | Engine-free bookkeeping behind a hitbox: activation, duration and who can't be hit yet. |
 | `InvulnerabilityWindow` | class | Engine-free bookkeeping behind a hurtbox's invulnerability. |
+| `ProjectileFlight` | class | Engine-free bookkeeping behind a projectile: range, lifetime and pierce count. |
 | `HitRules` | static class | The default team, self-hit and source rules, shared by both dimensions. |
 
 ## Usage
@@ -28,17 +30,15 @@ hurtbox.HitReceived += hit => health.Damage(hit.Amount, hit.Source as Node);
 sword.Activate(0.15);
 ```
 
-**Projectile.** An always-active hitbox on a moving node, credited to whoever fired it. Setting `Source` also keeps it from hitting the shooter; `Team` keeps it off their allies:
+**Projectile.** Save a scene with a `Projectile2D`/`3D` root and a hitbox (with its collision shape) as a child, then add an instance to the level and launch it. The hits are credited to the shooter, who is neither hit nor in the way, and spare the shooter's team:
 
 ```csharp
-hitbox.SetSource(shooter);
-hitbox.SetTeam("player");
-hitbox.HitLanded += _ =>
-{
-    hitbox.Deactivate(); // or it also hits whatever else it overlaps this frame
-    QueueFree();
-};
+var arrow = ArrowScene.Instantiate<Projectile2D>();
+level.AddChild(arrow);
+arrow.Launch(muzzle.GlobalPosition, aimDirection, shooter, "player");
 ```
+
+It flies at `Speed`, facing where it goes (+X in 2D, -Z in 3D), and frees itself when it has hit `Pierce` hurtboxes (`Hit`), reaches a physics body on `WorldMask` (`Blocked`), or has flown `MaxRange` or for `Lifetime` seconds (`Expired`). Set `Gravity` for an arc. Damage and damage type stay on the hitbox.
 
 **Area burst.** A large, inactive hitbox around the caster: `burst.Activate(0.1)`.
 
@@ -86,7 +86,10 @@ From GDScript, connect to the same signals and call the same methods. GDScript h
 - **Rejected hits aren't recorded.** A hit the hurtbox refuses (invulnerable, blocked) doesn't use up the activation, so a hitbox that is still there lands as soon as the window ends.
 - **Invulnerability.** While invulnerable, `ReceiveHit` returns false and emits nothing. Starting a window while one runs never shortens it and doesn't emit `InvulnerabilityStarted` again: every start is matched by exactly one `InvulnerabilityEnded`. `StartInvulnerability(0)` lasts until `EndInvulnerability()`.
 - **Detection is polled every physics frame,** not driven by `area_entered`. That is what lets a hitbox hit something it was already overlapping when activated, re-hit on an interval, and land when a target's invulnerability ends. Durations, rehit intervals and invulnerability count physics time, and pause with the tree. An inactive hitbox and a vulnerable hurtbox don't process at all.
-- **Fast or brief hitboxes.** Overlaps come from the physics engine, so a hitbox must overlap a hurtbox for a physics frame to hit it. Give very fast projectiles a longer shape, or use `TryHit` from a raycast.
+- **Fast or brief hitboxes.** Overlaps come from the physics engine, so a hitbox must overlap a hurtbox for a physics frame to hit it. A projectile doesn't have that limit.
+- **Projectiles sweep.** Every physics frame a projectile casts its hitbox's first collision shape along the distance it is about to fly and deals with what is in the way in the order it is reached, through `TryHit`: however fast, it hits a thin hurtbox, stops at the hurtbox that uses up `Pierce` and never hits what is behind a wall. Hurtboxes are selected by the hitbox's collision mask, and walls are physics bodies (or tile and grid maps) on `WorldMask`.
+- **A stopped projectile** has an inactive hitbox and doesn't process. With `FreeOnStop` unticked it stays where it stopped (an arrow in a wall) and can be launched again, e.g. from a pool: `Launch` resets the range, lifetime, pierce count and who was already hit. `IsFlying` is already false in the handler of the last `Hit`.
+- **A projectile does nothing until `Launch`,** and must be in the tree when launched. A hurtbox that refuses a hit (invulnerable) doesn't use up `Pierce`.
 - **Layers and masks** are left at Godot's defaults (layer 1, mask 1), so a pair works as soon as it is in the scene. In a real game, put hurtboxes on a dedicated layer and set the hitboxes' mask to it, so they ignore everything else.
 - **`Monitoring`/`Monitorable`** are left alone too. A hitbox needs `Monitoring` and a hurtbox needs `Monitorable`, both on by default. Unticking the other one (`Monitorable` on hitboxes, `Monitoring` on hurtboxes) is a small optimisation. A hitbox whose `Monitoring` is off detects nothing, but `TryHit` still works.
 
