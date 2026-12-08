@@ -4,13 +4,15 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Ouranos.Foundry.Features.Abilities.Resources;
+using Ouranos.Foundry.Features.Abilities.Types;
 
 namespace Ouranos.Foundry.Features.Abilities.Nodes;
 
 /// <summary>
 /// Ability bar: one button per ability on the monitored component, showing its icon (or
 /// name, without one), a cooldown sweep, the remaining time and the charge count, with the
-/// description as a tooltip. Pressing a button activates its ability. Override
+/// description as a tooltip. Pressing a button activates its ability; a charged ability is
+/// held while its button is, and shows how far it's charged. Override
 /// <see cref="CreateEntry"/> and <see cref="UpdateEntry"/> to restyle it.
 /// </summary>
 [GlobalClass]
@@ -103,8 +105,10 @@ public partial class AbilityBar : HBoxContainer
     /// <summary>
     /// Builds the control shown for an ability. The default is a <see cref="Button"/> with
     /// the icon (or the display name, if there's no icon) that activates the ability when
-    /// <see cref="Clickable"/>. Over it lie a <see cref="ColorRect"/> named "Sweep" that
-    /// covers the part of the cooldown still to go, and a label named "Label".
+    /// <see cref="Clickable"/> (a charged ability is held while the button is). Over it lie
+    /// a <see cref="ColorRect"/> named "Sweep" that covers the part of the cooldown still
+    /// to go, one named "Charge" that fills along the bottom while the ability is held,
+    /// and a label named "Label".
     /// </summary>
     protected virtual Control CreateEntry(AbilityInstance ability)
     {
@@ -127,10 +131,24 @@ public partial class AbilityBar : HBoxContainer
             button.Text = NameOf(definition);
         }
 
-        if (Clickable)
+        var id = ability.Id;
+        if (Clickable && definition.IsCharged)
         {
-            var id = ability.Id;
-            button.Connect(BaseButton.SignalName.Pressed, Callable.From(() => Activate(id)));
+            button.Connect(
+                BaseButton.SignalName.ButtonDown,
+                Callable.From(() => _component?.BeginCharge(id))
+            );
+            button.Connect(
+                BaseButton.SignalName.ButtonUp,
+                Callable.From(() => _component?.ReleaseCharge(id))
+            );
+        }
+        else if (Clickable)
+        {
+            button.Connect(
+                BaseButton.SignalName.Pressed,
+                Callable.From(() => _component?.Activate(id))
+            );
         }
 
         var sweep = new ColorRect
@@ -141,6 +159,16 @@ public partial class AbilityBar : HBoxContainer
         };
         sweep.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         button.AddChild(sweep);
+
+        var charge = new ColorRect
+        {
+            Name = "Charge",
+            Color = new Color(1, 1, 1, 0.8f),
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        charge.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        charge.SetAnchor(Side.Top, 0.85f);
+        button.AddChild(charge);
 
         var label = new Label
         {
@@ -157,14 +185,23 @@ public partial class AbilityBar : HBoxContainer
 
     /// <summary>
     /// Refreshes an entry every frame. The default disables the button while the ability
-    /// can't activate, shrinks the "Sweep" child as the cooldown progresses and writes the
-    /// charge count and remaining time into the "Label" child.
+    /// can't activate, shrinks the "Sweep" child as the cooldown progresses, widens the
+    /// "Charge" child with the charge while the ability is held and writes the charge count
+    /// and remaining time into the "Label" child.
     /// </summary>
     protected virtual void UpdateEntry(Control entry, AbilityInstance ability)
     {
         if (entry is BaseButton button)
         {
-            button.Disabled = !(_component?.CanActivate(ability.Id) ?? false);
+            // Never while held: a disabled button doesn't report its release.
+            button.Disabled =
+                !ability.IsCharging && !(_component?.CanActivate(ability.Id) ?? false);
+        }
+
+        if (entry.GetNodeOrNull<Control>("Charge") is { } charge)
+        {
+            charge.Visible = ability.IsCharging;
+            charge.SetAnchor(Side.Right, ability.Charge, keepOffset: true);
         }
 
         if (entry.GetNodeOrNull<Control>("Sweep") is { } sweep)
@@ -213,7 +250,13 @@ public partial class AbilityBar : HBoxContainer
 
         if (definition.Cost > 0)
         {
-            tooltip += $"\nCost: {definition.Cost:0.##} {definition.CostType}".TrimEnd();
+            var cost = $"{definition.Cost:0.##} {definition.CostType}".TrimEnd();
+            tooltip += definition.CostMode switch
+            {
+                ChargeCostMode.Scaled => $"\nCost: up to {cost}",
+                ChargeCostMode.Drained => $"\nCost: {cost} per second",
+                _ => $"\nCost: {cost}",
+            };
         }
 
         if (definition.Cooldown > 0)
@@ -222,11 +265,6 @@ public partial class AbilityBar : HBoxContainer
         }
 
         return tooltip;
-    }
-
-    private void Activate(StringName id)
-    {
-        _component?.Activate(id);
     }
 
     private void OnAbilityGranted(AbilityInstance ability)

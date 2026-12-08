@@ -36,7 +36,8 @@ public partial class AbilityComponent : Node
 
     /// <summary>
     /// Deducts <c>cost</c> for the ability from whichever pool pays it. Called once per
-    /// activation, after <see cref="CostCheck"/> passed.
+    /// activation (or once per step while a <see cref="ChargeCostMode.Drained"/> ability is
+    /// held), after <see cref="CostCheck"/> passed.
     /// </summary>
     public Action<AbilityInstance, float>? CostPayer { get; set; }
 
@@ -60,8 +61,24 @@ public partial class AbilityComponent : Node
         AbilityFailureReason reason
     );
 
+    /// <summary>
+    /// A use of the ability came back off cooldown. Unrelated to holding it.
+    /// </summary>
     [Signal]
     public delegate void ChargeRestoredEventHandler(AbilityInstance ability);
+
+    /// <summary>
+    /// The ability started being held (<see cref="BeginCharge"/>).
+    /// </summary>
+    [Signal]
+    public delegate void ChargeStartedEventHandler(AbilityInstance ability);
+
+    /// <summary>
+    /// The hold ended without activating: <see cref="CancelCharge"/>, a release before
+    /// <c>MinChargeTime</c>, or the ability was revoked.
+    /// </summary>
+    [Signal]
+    public delegate void ChargeCancelledEventHandler(AbilityInstance ability);
 
     /// <summary>
     /// The ability went from no charges to at least one.
@@ -139,6 +156,7 @@ public partial class AbilityComponent : Node
             return false;
         }
 
+        CancelCharge(id);
         _abilities.Remove(ability);
         EmitSignal(SignalName.AbilityRevoked, ability);
         return true;
@@ -194,22 +212,85 @@ public partial class AbilityComponent : Node
             return false;
         }
 
-        if (FindFailure(ability, out var cost) is { } reason)
+        return TryActivate(ability);
+    }
+
+    /// <summary>
+    /// Starts holding the ability if <see cref="Activate"/> would be allowed right now;
+    /// otherwise emits <c>ActivationFailed</c> and returns false. While held, its
+    /// <c>Charge</c> grows until <see cref="ReleaseCharge"/> activates it. Returns false,
+    /// with no signal, if it's already held.
+    /// </summary>
+    public bool BeginCharge(StringName id)
+    {
+        var ability = GetAbility(id);
+        if (ability is null)
+        {
+            GD.PushWarning($"AbilityComponent '{Name}': no ability '{id}' to charge.");
+            return false;
+        }
+
+        if (ability.IsCharging)
+        {
+            return false;
+        }
+
+        ability.ChargeTracker.Reset();
+        ability.ChargeTracker.MinTime = ability.Definition.MinChargeTime;
+        ability.ChargeTracker.MaxTime = ability.Definition.MaxChargeTime;
+        if (FindFailure(ability, out _) is { } reason)
         {
             EmitSignal(SignalName.ActivationFailed, ability, (int)reason);
             return false;
         }
 
-        if (cost > 0)
+        ability.ChargeTracker.Begin();
+        EmitSignal(SignalName.ChargeStarted, ability);
+        return true;
+    }
+
+    /// <summary>
+    /// Stops holding the ability and activates it at the charge it reached, exactly as
+    /// <see cref="Activate"/> would. A hold shorter than <c>MinChargeTime</c> is cancelled
+    /// instead. Returns whether the ability activated.
+    /// </summary>
+    public bool ReleaseCharge(StringName id)
+    {
+        if (GetAbility(id) is not { IsCharging: true } ability)
         {
-            PayCost(ability, cost);
+            return false;
         }
 
-        ability.Tracker.Duration = GetCooldown(ability);
-        ability.Tracker.TryConsume();
+        if (!ability.ChargeTracker.Release())
+        {
+            ability.ChargeTracker.Reset();
+            EmitSignal(SignalName.ChargeCancelled, ability);
+            return false;
+        }
 
-        ability.Definition.OnActivated(this, ability);
-        EmitSignal(SignalName.AbilityActivated, ability);
+        var activated = TryActivate(ability);
+
+        // Unless a handler started the next hold already.
+        if (!ability.IsCharging)
+        {
+            ability.ChargeTracker.Reset();
+        }
+
+        return activated;
+    }
+
+    /// <summary>
+    /// Stops holding the ability without activating it. Returns false if it wasn't held.
+    /// </summary>
+    public bool CancelCharge(StringName id)
+    {
+        if (GetAbility(id) is not { IsCharging: true } ability)
+        {
+            return false;
+        }
+
+        ability.ChargeTracker.Reset();
+        EmitSignal(SignalName.ChargeCancelled, ability);
         return true;
     }
 
@@ -246,12 +327,17 @@ public partial class AbilityComponent : Node
     }
 
     /// <summary>
-    /// Counts the cooldowns down. Called automatically unless <see cref="UpdateMode"/> is
-    /// <see cref="UpdateMode.Manual"/>.
+    /// Counts the cooldowns down and the held abilities up. Called automatically unless
+    /// <see cref="UpdateMode"/> is <see cref="UpdateMode.Manual"/>.
     /// </summary>
     public void Advance(double delta)
     {
-        if (delta <= 0 || !_abilities.Exists(static ability => ability.Tracker.IsRecharging))
+        if (
+            delta <= 0
+            || !_abilities.Exists(static ability =>
+                ability.Tracker.IsRecharging || ability.IsCharging
+            )
+        )
         {
             return;
         }
@@ -259,6 +345,11 @@ public partial class AbilityComponent : Node
         // Signal handlers may grant or revoke abilities, so iterate a snapshot.
         foreach (var ability in _abilities.ToArray())
         {
+            if (ability.IsCharging && _abilities.Contains(ability))
+            {
+                AdvanceCharge(ability, delta);
+            }
+
             if (!ability.Tracker.IsRecharging || !_abilities.Contains(ability))
             {
                 continue;
@@ -272,12 +363,18 @@ public partial class AbilityComponent : Node
     }
 
     /// <summary>
-    /// What activating the ability costs right now. Override for discounts or costs that
-    /// grow with use.
+    /// What the ability costs at <paramref name="charge"/> (0..1, the instance's
+    /// <c>Charge</c>): the definition's <c>Cost</c>, times the charge when its <c>CostMode</c> is
+    /// <see cref="ChargeCostMode.Scaled"/>. For <see cref="ChargeCostMode.Drained"/> it's
+    /// the cost per second of holding. Override for discounts, costs that grow with use or
+    /// your own charge curve.
     /// </summary>
-    protected virtual float GetCost(AbilityInstance ability)
+    protected virtual float GetCost(AbilityInstance ability, float charge)
     {
-        return ability.Definition.Cost;
+        var definition = ability.Definition;
+        return definition.CostMode == ChargeCostMode.Scaled
+            ? definition.Cost * charge
+            : definition.Cost;
     }
 
     /// <summary>
@@ -330,13 +427,70 @@ public partial class AbilityComponent : Node
             return AbilityFailureReason.OnCooldown;
         }
 
-        cost = GetCost(ability);
+        // A drained ability was paid for while it was held.
+        cost =
+            ability.Definition.CostMode == ChargeCostMode.Drained
+                ? 0
+                : GetCost(ability, ability.Charge);
         if (cost > 0 && !CanPayCost(ability, cost))
         {
             return AbilityFailureReason.CannotPay;
         }
 
         return null;
+    }
+
+    private bool TryActivate(AbilityInstance ability)
+    {
+        if (FindFailure(ability, out var cost) is { } reason)
+        {
+            EmitSignal(SignalName.ActivationFailed, ability, (int)reason);
+            return false;
+        }
+
+        if (cost > 0)
+        {
+            PayCost(ability, cost);
+        }
+
+        ability.Tracker.Duration = GetCooldown(ability);
+        ability.Tracker.TryConsume();
+
+        ability.Definition.OnActivated(this, ability);
+        EmitSignal(SignalName.AbilityActivated, ability);
+        return true;
+    }
+
+    private void AdvanceCharge(AbilityInstance ability, double delta)
+    {
+        var tracker = ability.ChargeTracker;
+        var mode = ability.Definition.CostMode;
+        var cost =
+            mode == ChargeCostMode.Fixed
+                ? 0
+                : GetCost(ability, (float)tracker.ChargeAt(tracker.Time + delta));
+        if (mode == ChargeCostMode.Drained)
+        {
+            cost *= (float)delta;
+        }
+
+        if (cost > 0 && !CanPayCost(ability, cost))
+        {
+            // A scaled charge stops growing at what can be paid for; a drained hold ends.
+            if (mode == ChargeCostMode.Drained)
+            {
+                ReleaseCharge(ability.Id);
+            }
+
+            return;
+        }
+
+        if (cost > 0 && mode == ChargeCostMode.Drained)
+        {
+            PayCost(ability, cost);
+        }
+
+        tracker.Advance(delta);
     }
 
     private void EmitRestored(AbilityInstance ability, int restored, bool wasReady)

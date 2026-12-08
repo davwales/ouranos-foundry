@@ -2,6 +2,7 @@
 
 using Godot;
 using Ouranos.Foundry.Features.Abilities.Nodes;
+using Ouranos.Foundry.Features.Abilities.Types;
 
 namespace Ouranos.Foundry.Features.Abilities.Resources;
 
@@ -57,8 +58,36 @@ public partial class AbilityDefinition : Resource
     public int MaxCharges { get; set; } = 1;
 
     /// <summary>
+    /// How long the ability must be held (<c>BeginCharge</c>) before releasing it
+    /// activates it. Released sooner, the hold is cancelled.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,10,0.01,or_greater,suffix:s")]
+    public double MinChargeTime { get; set; }
+
+    /// <summary>
+    /// The hold time at which the charge is full. With 0 the ability can be held without
+    /// limit and its charge is always 1.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,10,0.01,or_greater,suffix:s")]
+    public double MaxChargeTime { get; set; }
+
+    /// <summary>
+    /// How <see cref="Cost"/> is paid: in full or scaled by the charge when the ability
+    /// activates, or per second while it's held.
+    /// </summary>
+    [Export]
+    public ChargeCostMode CostMode { get; set; }
+
+    /// <summary>
+    /// True if the ability is meant to be held and released (<c>BeginCharge</c> and
+    /// <c>ReleaseCharge</c>) rather than activated at once.
+    /// </summary>
+    public bool IsCharged =>
+        MinChargeTime > 0 || MaxChargeTime > 0 || CostMode == ChargeCostMode.Drained;
+
+    /// <summary>
     /// The effect. Called when the ability activates, after its cost is paid and just
-    /// before <c>AbilityActivated</c>. The definition is shared by every component, so keep
+    /// before <c>AbilityActivated</c>; <c>ability.Charge</c> says how far it was charged. The definition is shared by every component, so keep
     /// per-owner state on the owner or the instance, not on the definition.
     /// </summary>
     public virtual void OnActivated(AbilityComponent component, AbilityInstance ability) { }
