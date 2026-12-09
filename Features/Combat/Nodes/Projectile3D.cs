@@ -191,6 +191,13 @@ public partial class Projectile3D : Node3D
         {
             _query.Exclude = exclude;
             _query.Transform = _shape.GlobalTransform;
+            _query.Motion = Vector3.Zero;
+            ResolveOverlaps(space, exclude);
+            if (!IsFlying)
+            {
+                return;
+            }
+
             _query.Motion = motion;
             var reached = space.CastMotion(_query)[1];
             if (reached >= 1f)
@@ -200,35 +207,50 @@ public partial class Projectile3D : Node3D
 
             GlobalPosition += motion * reached;
             motion *= 1f - reached;
-            _query.Transform = _shape.GlobalTransform;
-            _query.Motion = Vector3.Zero;
-
-            foreach (var result in space.IntersectShape(_query))
-            {
-                exclude.Add(result["rid"].AsRid());
-                var collider = result["collider"].AsGodotObject();
-
-                if (collider is Hurtbox3D hurtbox)
-                {
-                    if ((hurtbox.CollisionLayer & Hitbox.CollisionMask) != 0)
-                    {
-                        Hitbox.TryHit(hurtbox);
-                    }
-                }
-                else if (collider is Node body and not Area3D && IsWall(body))
-                {
-                    Stop();
-                    EmitSignal(SignalName.Blocked, body);
-                }
-
-                if (!IsFlying)
-                {
-                    return;
-                }
-            }
         }
 
         GlobalPosition += motion;
+    }
+
+    /// <summary>
+    /// Deals with everything the shape overlaps where it is, and leaves it out of the rest
+    /// of the sweep. A cast skips whatever the shape overlaps or touches at its start, so
+    /// this runs before each one: it is what catches a wall the projectile was launched
+    /// inside, or one its last step ended flush against.
+    /// </summary>
+    private void ResolveOverlaps(
+        PhysicsDirectSpaceState3D space,
+        Godot.Collections.Array<Rid> exclude
+    )
+    {
+        if (Hitbox is null)
+        {
+            return;
+        }
+
+        foreach (var result in space.IntersectShape(_query))
+        {
+            exclude.Add(result["rid"].AsRid());
+            var collider = result["collider"].AsGodotObject();
+
+            if (collider is Hurtbox3D hurtbox)
+            {
+                if ((hurtbox.CollisionLayer & Hitbox.CollisionMask) != 0)
+                {
+                    Hitbox.TryHit(hurtbox);
+                }
+            }
+            else if (collider is Node body and not Area3D && IsWall(body))
+            {
+                Stop();
+                EmitSignal(SignalName.Blocked, body);
+            }
+
+            if (!IsFlying)
+            {
+                return;
+            }
+        }
     }
 
     private bool IsWall(Node body)
