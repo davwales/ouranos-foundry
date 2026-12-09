@@ -1,6 +1,7 @@
 #nullable enable
 
 using Godot;
+using Ouranos.Foundry.Features.Camera.Types;
 using Ouranos.Foundry.Features.Camera.Utils;
 
 namespace Ouranos.Foundry.Features.Camera.Nodes;
@@ -53,9 +54,21 @@ public partial class CameraFollow2D : Node
     [Export]
     public Vector2 LookAhead { get; private set; }
 
+    /// <summary>
+    /// For pixel art: keeps a moving camera a whole number of pixels from its target. Both
+    /// are drawn on whole pixels, so at any other distance the target flickers a pixel back
+    /// and forth in the view while the camera keeps pace with it.
+    /// </summary>
+    [Export]
+    public CameraPixelSnap PixelSnap { get; private set; } = CameraPixelSnap.FromViewport;
+
     private Camera2D? _camera;
     private Vector2 _lastTargetPosition;
     private Vector2 _lookAhead;
+
+    // What pixel snapping added to the camera's position, taken back out before the next
+    // move: smoothing from a rounded position would stall short of the target.
+    private Vector2 _pixelShift;
 
     public override void _Ready()
     {
@@ -119,7 +132,8 @@ public partial class CameraFollow2D : Node
 
         _lookAhead = Vector2.Zero;
         _lastTargetPosition = Target.GlobalPosition + Offset;
-        _camera.GlobalPosition = ClampToLimits(_camera, _lastTargetPosition);
+        var position = ClampToLimits(_camera, _lastTargetPosition);
+        Place(_camera, position, SnapToPixels(_camera, position, Target));
     }
 
     private void Follow(float delta)
@@ -137,11 +151,44 @@ public partial class CameraFollow2D : Node
             CameraMath.SmoothingWeight(LookAheadHalfLife, delta)
         );
 
-        var position = _camera.GlobalPosition;
+        var from = _camera.GlobalPosition - _pixelShift;
         var destination =
-            position + CameraMath.DeadZoneShift(targetPosition + _lookAhead - position, DeadZone);
-        position = position.Lerp(destination, CameraMath.SmoothingWeight(Smoothing, delta));
-        _camera.GlobalPosition = ClampToLimits(_camera, position);
+            from + CameraMath.DeadZoneShift(targetPosition + _lookAhead - from, DeadZone);
+        var position = ClampToLimits(
+            _camera,
+            from.Lerp(destination, CameraMath.SmoothingWeight(Smoothing, delta))
+        );
+
+        // Only a camera that moves has to keep in step with its target. One at rest along
+        // an axis (the target is inside the dead zone, or the view is against a limit)
+        // stays where it is instead of trembling as the target moves about.
+        var current = _camera.GlobalPosition;
+        var snapped = SnapToPixels(_camera, position, Target);
+        Place(
+            _camera,
+            position,
+            new Vector2(
+                position.X == from.X ? current.X : snapped.X,
+                position.Y == from.Y ? current.Y : snapped.Y
+            )
+        );
+    }
+
+    private Vector2 SnapToPixels(Camera2D camera, Vector2 position, Node2D target)
+    {
+        return PixelSnap.AppliesTo(camera)
+            ? ClampToLimits(camera, CameraMath.SnapToPixelsFrom(position, target.GlobalPosition))
+            : position;
+    }
+
+    /// <summary>
+    /// Puts the camera at <paramref name="snapped"/>, remembering how far that is from
+    /// <paramref name="position"/>, where the follow has it.
+    /// </summary>
+    private void Place(Camera2D camera, Vector2 position, Vector2 snapped)
+    {
+        camera.GlobalPosition = snapped;
+        _pixelShift = snapped - position;
     }
 
     // The camera clamps what it shows to its limits but not its position. Left alone, the

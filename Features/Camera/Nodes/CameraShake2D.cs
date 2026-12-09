@@ -2,6 +2,7 @@
 
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Features.Camera.Types;
 using Ouranos.Foundry.Features.Camera.Utils;
 
 namespace Ouranos.Foundry.Features.Camera.Nodes;
@@ -39,6 +40,13 @@ public partial class CameraShake2D : Node
     /// <summary>Seeds the noise: the same seed gives the same shake.</summary>
     [Export]
     public long Seed { get; private set; }
+
+    /// <summary>
+    /// For pixel art: shakes the offset in whole pixels, so the shake doesn't shift the
+    /// camera a fraction of a pixel from what it follows. The rotation isn't snapped.
+    /// </summary>
+    [Export]
+    public CameraPixelSnap PixelSnap { get; private set; } = CameraPixelSnap.FromViewport;
 
     /// <summary>The current trauma, from 0 to 1.</summary>
     public float Trauma { get; private set; }
@@ -107,6 +115,7 @@ public partial class CameraShake2D : Node
             return;
         }
 
+        offset = PixelSnap.AppliesTo(_camera) ? offset.Round() : offset;
         _camera.Offset += offset - _appliedOffset;
         _appliedOffset = offset;
 

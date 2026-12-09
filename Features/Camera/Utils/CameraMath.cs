@@ -65,6 +65,24 @@ public static class CameraMath
     }
 
     /// <summary>
+    /// The place nearest <paramref name="position"/> that is a whole number of pixels from
+    /// <paramref name="anchor"/>. Two things drawn on whole pixels keep their distance on
+    /// screen only while they are a whole number of pixels apart.
+    /// </summary>
+    public static float SnapToPixelsFrom(float position, float anchor)
+    {
+        return anchor + MathF.Round(position - anchor, MidpointRounding.AwayFromZero);
+    }
+
+    public static Vector2 SnapToPixelsFrom(Vector2 position, Vector2 anchor)
+    {
+        return new Vector2(
+            SnapToPixelsFrom(position.X, anchor.X),
+            SnapToPixelsFrom(position.Y, anchor.Y)
+        );
+    }
+
+    /// <summary>
     /// Keeps the centre of a view that reaches <paramref name="halfView"/> to either side
     /// inside <paramref name="min"/>..<paramref name="max"/>, so the view never shows what is
     /// beyond them. A view larger than the range is centred on it.
