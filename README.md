@@ -4,7 +4,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 
 | Feature | Summary |
 |---------|---------|
-| [Abilities](Features/Abilities/README.md) | Abilities with costs, charges, cooldowns and held (charged) activations, an ability bar and a standalone cooldown node |
+| [Abilities](Features/Abilities/README.md) | Abilities with costs, charges, cooldowns and held (charged) activations, loadout slots, an ability bar and a standalone cooldown node |
 | [Audio](Features/Audio/README.md) | Pooled sound effects with polyphony limits, crossfading music and playlists, saved bus volumes |
 | [Camera](Features/Camera/README.md) | Camera follow with dead zone and look-ahead, trauma shake and level bounds for 2D and 3D |
 | [CharacterControllers](Features/CharacterControllers/README.md) | 2D character controller with swappable movement profiles (vector, kinetic, grid, rail, platformer) and an input abstraction |

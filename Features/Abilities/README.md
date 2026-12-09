@@ -6,13 +6,16 @@ Cooldowns, charges, costs and hold-to-charge activations for anything a characte
 
 | Type | Kind | Role |
 |------|------|------|
-| `AbilityDefinition` | Resource | One ability: `Id`, `DisplayName`, `Description`, `Icon`, `Cost`, `CostType`, `Cooldown`, `MaxCharges`, and for held abilities `MinChargeTime`, `MaxChargeTime`, `CostMode`. Optional hook: `OnActivated`. |
-| `AbilityComponent` | Node | The abilities of its owner: `Grant`, `Revoke`, `HasAbility`, `GetAbility`, `GetAbilities`, `CanActivate`, `Activate`, `BeginCharge`, `ReleaseCharge`, `CancelCharge`, `ResetCooldown`, `ResetCooldowns`, `SetEnabled`, `Advance`. Cost wiring: `CostCheck`, `CostPayer`. |
+| `AbilityDefinition` | Resource | One ability: `Id`, `DisplayName`, `Description`, `Icon`, `Cost`, `CostType`, `Cooldown`, `MaxCharges`, `SlotKind`, and for held abilities `MinChargeTime`, `MaxChargeTime`, `CostMode`. Optional hook: `OnActivated`. |
+| `AbilityComponent` | Node | The abilities of its owner: `Grant`, `Revoke`, `HasAbility`, `GetAbility`, `GetAbilities`, `CanActivate`, `Activate`, `BeginCharge`, `ReleaseCharge`, `CancelCharge`, `ResetCooldown`, `ResetCooldowns`, `SetEnabled`, `Advance`. Cost wiring: `CostCheck`, `CostPayer`. Checks from other nodes: `UseChecks`. |
 | `AbilityInstance` | Resource | One held ability: `Definition`, `Id`, `Charges`, `MaxCharges`, `CooldownRemaining`, `CooldownDuration`, `CooldownProgress`, `IsReady`, `IsCharging`, `ChargeTime`, `Charge`. Created by the component. |
-| `AbilityBar` | HBoxContainer | Ability bar: a button per ability with its icon (or name), cooldown sweep, countdown, charge count, tooltip and, while held, how far it's charged. |
+| `AbilityLoadout` | Node | The abilities a component has equipped, in a fixed set of slots: `Equip`, `Unequip`, `Swap`, `CanEquip`, `GetSlot`, `GetSlots`, `IsEquipped`, `ActivateSlot`. Saves with `ISaveable`. |
+| `AbilitySlotDefinition` | Resource | One slot of a loadout: `Id` and the `Kind` of ability it takes. |
+| `AbilityBar` | HBoxContainer | Ability bar: a button per ability, or per loadout slot, with its icon (or name), cooldown sweep, countdown, charge count, tooltip and, while held, how far it's charged. |
 | `Cooldown` | Node | A standalone cooldown with charges for anything that isn't an ability: `Start`, `Reset`, `SetPaused`, `Advance`, `IsReady`, `Charges`, `Remaining`, `Progress`. |
 | `CooldownTracker` | C# class | The engine-free charge and recharge logic behind both, for use in plain C# code. |
 | `ChargeTracker` | C# class | The engine-free hold logic behind a charged ability: `Begin`, `Advance`, `Release`, `Reset`, `Time`, `Charge`. |
+| `Loadout` | C# class | The engine-free slot logic behind a loadout: named slots that each hold one id. |
 | `ChargeCostMode` | Enum | How a held ability pays its `Cost`: `Fixed`, `Scaled`, `Drained`. |
 | `AbilityFailureReason` | Enum | Why an activation failed: `Blocked`, `OnCooldown`, `CannotPay`. |
 
@@ -105,6 +108,27 @@ abilities.AbilityActivated += ability =>
 
 For a beam, use `Drained` with no `MaxChargeTime` and apply its effect while `ability.IsCharging`. An `AbilityBar` button holds a charged ability for as long as it's pressed.
 
+### Loadouts
+
+For a character that knows more abilities than it can use at once (an action bar, a four-button loadout, a passive slot), add an `AbilityLoadout` beside the component, set its `Target` to the component and give it an `AbilitySlotDefinition` per slot. Activate by slot instead of by id:
+
+```csharp
+if (Input.IsActionJustPressed("ability_1"))
+{
+    loadout.ActivateSlot("slot_1");
+}
+
+loadout.Equip("slot_1", "fireball");    // from a loadout screen
+loadout.Swap("slot_1", "slot_2");       // dragging one button onto another
+loadout.SlotChanged += (slot, ability) => RefreshSlot(slot, ability);
+```
+
+`GetSlot(slot)` returns the ability in a slot, for holding it (`abilities.BeginCharge(ability.Id)`) or drawing it. To show the slots, set an `AbilityBar`'s `Loadout` instead of its `Target`, or call `MonitorLoadout(loadout)`: it has a button per slot, in order, and a disabled one for each empty slot.
+
+By default the loadout fills itself: every ability the component holds or is granted takes the first free slot that accepts it, so the slots work as buttons with no code. Turn `AutoEquip` off when the player chooses what to equip.
+
+A slot with a `Kind` takes only abilities whose `SlotKind` is the same, e.g. a "passive" slot; a slot without one takes anything.
+
 ### Standalone cooldowns
 
 Use a `Cooldown` node for a timer that isn't an ability, such as a weapon's fire rate:
@@ -148,7 +172,7 @@ func _on_ability_activated(ability) -> void:
 
   | Check | Failure reason |
   |-------|----------------|
-  | The component is enabled (`SetEnabled`) and `CanUse` allows it | `Blocked` |
+  | The component is enabled (`SetEnabled`), and `CanUse` and every `UseChecks` subscriber allow it | `Blocked` |
   | The ability has a charge | `OnCooldown` |
   | The cost can be paid (`CostCheck`) | `CannotPay` |
 
@@ -162,6 +186,9 @@ func _on_ability_activated(ability) -> void:
 - **Cooldown length** is read (`GetCooldown`) each time a recharge starts and fixed for that recharge as `CooldownDuration`. A change applies from the next recharge on.
 - **Timing:** `UpdateMode` picks what advances the cooldowns: `Process` (default) or `Physics` delta, or `Manual`, where only your calls to `Advance(amount)` do. Use `Manual` for turn-based games: `Advance(1)` once per turn makes `Cooldown` count turns. Pausing the tree (or the node's `ProcessMode`) pauses its cooldowns.
 - **Disabling:** `SetEnabled(false)` fails every activation with `Blocked`, for a silence, a stun or a cutscene. Cooldowns keep running.
+- **Loadouts:** an ability sits in at most one slot of an `AbilityLoadout`. `Equip(slot, id)` replaces what the slot held, and moves an ability that was in another slot, leaving that one empty. It returns false, changing nothing, if the slot doesn't exist, the ability isn't held or the slot doesn't accept it (`CanEquip`). `Swap` exchanges two slots, either of which may be empty, if each accepts what it would get. Revoking an ability empties its slot. Every change emits `SlotChanged(slot, ability)` per slot, with null for an empty one, and cancels the hold of an ability that left its slot.
+- **Unequipped abilities** can't be activated while `RequireEquipped` is on (the default): `Activate` and `BeginCharge` fail with `Blocked`. Their cooldowns keep running. With it off the loadout only maps slots to abilities, and any held ability still activates by id.
+- **Saving a loadout:** it's an `ISaveable` that stores the id in each slot. The component doesn't save which abilities are held, so grant them again yourself: a loaded slot whose ability isn't held yet is empty until the ability is granted, in whichever order that happens.
 - **Signals:** `AbilityGranted(ability)`, `AbilityRevoked(ability)`, `AbilityActivated(ability)`, `ActivationFailed(ability, reason)`, `ChargeStarted(ability)` and `ChargeCancelled(ability)` for holds, `ChargeRestored(ability)` once per charge (stored use) that comes back, and `AbilityReady(ability)` when the ability goes from no charges to at least one. `ResetCooldown(id)` and `ResetCooldowns()` restore every charge at once and emit the same two signals.
 - Signal handlers and hooks may grant, revoke or activate abilities, including the one being processed. `GetAbilities` returns a snapshot in grant order, so it's safe to revoke abilities while iterating it.
 - **`Cooldown`** follows the same charge rules with its own `Duration`, `MaxCharges` and `UpdateMode`, and emits `Started()`, `ChargeRestored(charges)` and `BecameReady()`. `SetPaused(true)` stops only the automatic countdown: a direct `Advance` call still counts down. `SetDuration` applies from the next recharge on. `SetMaxCharges` keeps a full cooldown full; otherwise new charges arrive empty and recharge in turn, and lowering it drops the charges above the new maximum. A full cooldown does no per-frame work.
@@ -208,4 +235,6 @@ func _on_ability_activated(ability) -> void:
   `CanUse` and `CanPayCost` also run from `CanActivate`, so they must not change anything.
 - **Costs without delegates:** override `CanPayCost` and `PayCost` in the same subclass instead of setting `CostCheck` and `CostPayer`.
 - **Categories** (spells, melee, ultimates) for a silence that blocks only some: subclass the definition with the fields your game needs and test them in `CanUse`.
-- **Custom ability bar:** subclass `AbilityBar` and override `CreateEntry` and `UpdateEntry`, or build your own Control from the signals and the instance's properties. `AbilityBar.FormatLabel(ability)` gives the default "x2 4.2" text.
+- **Slot rules** beyond kinds (a level requirement, one ultimate at most): subclass `AbilityLoadout` and override `Accepts(slot, ability)`.
+- **Requirements from another node:** subscribe a check to `AbilityComponent.UseChecks`. An activation is `Blocked` unless every subscriber returns true; `AbilityLoadout` uses it for `RequireEquipped`. Unsubscribe when your node leaves the tree.
+- **Custom ability bar:** subclass `AbilityBar` and override `CreateEntry`, `CreateEmptyEntry` and `UpdateEntry`, or build your own Control from the signals and the instance's properties. `AbilityBar.FormatLabel(ability)` gives the default "x2 4.2" text.
