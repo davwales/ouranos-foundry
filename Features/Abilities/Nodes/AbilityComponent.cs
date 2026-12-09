@@ -42,6 +42,14 @@ public partial class AbilityComponent : Node
     public Action<AbilityInstance, float>? CostPayer { get; set; }
 
     /// <summary>
+    /// Requirements set by other nodes, such as an <see cref="AbilityLoadout"/> that only
+    /// allows equipped abilities: unless every subscriber returns true, the activation
+    /// fails with <see cref="AbilityFailureReason.Blocked"/>. A check must not change
+    /// anything: <see cref="CanActivate"/> runs it too.
+    /// </summary>
+    public event Func<AbilityInstance, bool>? UseChecks;
+
+    /// <summary>
     /// While false, every activation fails with <see cref="AbilityFailureReason.Blocked"/>.
     /// </summary>
     public bool IsEnabled { get; private set; } = true;
@@ -417,7 +425,7 @@ public partial class AbilityComponent : Node
     private AbilityFailureReason? FindFailure(AbilityInstance ability, out float cost)
     {
         cost = 0;
-        if (!IsEnabled || !CanUse(ability))
+        if (!IsEnabled || !CanUse(ability) || !PassesUseChecks(ability))
         {
             return AbilityFailureReason.Blocked;
         }
@@ -438,6 +446,20 @@ public partial class AbilityComponent : Node
         }
 
         return null;
+    }
+
+    private bool PassesUseChecks(AbilityInstance ability)
+    {
+        // Invoking the event itself would only report its last subscriber's answer.
+        foreach (var check in UseChecks?.GetInvocationList() ?? [])
+        {
+            if (!((Func<AbilityInstance, bool>)check)(ability))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private bool TryActivate(AbilityInstance ability)

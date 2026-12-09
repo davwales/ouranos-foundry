@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ouranos.Foundry.Features.Abilities.Resources;
 using Ouranos.Foundry.Features.Abilities.Types;
@@ -9,11 +10,12 @@ using Ouranos.Foundry.Features.Abilities.Types;
 namespace Ouranos.Foundry.Features.Abilities.Nodes;
 
 /// <summary>
-/// Ability bar: one button per ability on the monitored component, showing its icon (or
-/// name, without one), a cooldown sweep, the remaining time and the charge count, with the
-/// description as a tooltip. Pressing a button activates its ability; a charged ability is
-/// held while its button is, and shows how far it's charged. Override
-/// <see cref="CreateEntry"/> and <see cref="UpdateEntry"/> to restyle it.
+/// Ability bar: one button per ability on the monitored component, or per slot of the
+/// monitored loadout, showing its icon (or name, without one), a cooldown sweep, the
+/// remaining time and the charge count, with the description as a tooltip. Pressing a
+/// button activates its ability; a charged ability is held while its button is, and shows
+/// how far it's charged. Override <see cref="CreateEntry"/>,
+/// <see cref="CreateEmptyEntry"/> and <see cref="UpdateEntry"/> to restyle it.
 /// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
@@ -21,6 +23,13 @@ public partial class AbilityBar : HBoxContainer
 {
     [Export]
     public AbilityComponent? Target { get; private set; }
+
+    /// <summary>
+    /// If set, the bar shows this loadout's slots, in order and with the empty ones,
+    /// instead of every ability of <see cref="Target"/>.
+    /// </summary>
+    [Export]
+    public AbilityLoadout? Loadout { get; private set; }
 
     [Export]
     public Vector2 IconSize { get; private set; } = new(48, 48);
@@ -33,25 +42,24 @@ public partial class AbilityBar : HBoxContainer
     public bool Clickable { get; private set; } = true;
 
     private readonly Dictionary<AbilityInstance, Control> _entries = [];
+
+    // While a loadout is monitored instead: every slot's entry, the empty ones included.
+    private readonly Dictionary<StringName, Control> _slotEntries = [];
     private AbilityComponent? _component;
+    private AbilityLoadout? _loadout;
+
+    // The component the entries activate.
+    private AbilityComponent? Component => _loadout is null ? _component : _loadout.Target;
 
     public override void _Ready()
     {
-        if (Target is not null)
-        {
-            MonitorAbilityComponent(Target);
-        }
+        MonitorExports();
     }
 
     public override void _ExitTree()
     {
         // The entries are leaving the tree with us, so they can't be removed now.
-        foreach (var entry in _entries.Values)
-        {
-            entry.QueueFree();
-        }
-
-        _entries.Clear();
+        ClearEntries();
         Unsubscribe();
     }
 
@@ -60,7 +68,7 @@ public partial class AbilityBar : HBoxContainer
         // _Ready runs only once, so reconnect when the bar is re-added to the tree.
         if (IsNodeReady())
         {
-            MonitorAbilityComponent(IsInstanceValid(Target) ? Target : null);
+            MonitorExports();
         }
     }
 
@@ -69,6 +77,14 @@ public partial class AbilityBar : HBoxContainer
         foreach (var (ability, entry) in _entries)
         {
             UpdateEntry(entry, ability);
+        }
+
+        foreach (var (slot, entry) in _slotEntries)
+        {
+            if (_loadout?.GetSlot(slot) is { } ability)
+            {
+                UpdateEntry(entry, ability);
+            }
         }
     }
 
@@ -79,7 +95,8 @@ public partial class AbilityBar : HBoxContainer
     public void MonitorAbilityComponent(AbilityComponent? component)
     {
         Target = component;
-        if (_component == component)
+        Loadout = null;
+        if (_component == component && _loadout is null)
         {
             return;
         }
@@ -99,6 +116,30 @@ public partial class AbilityBar : HBoxContainer
         foreach (var ability in _component.GetAbilities())
         {
             OnAbilityGranted(ability);
+        }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="loadout"/>'s slots from now on, and activates the abilities of
+    /// its <c>Target</c>. It becomes <c>Loadout</c>, so the bar reconnects to it after
+    /// leaving and re-entering the tree.
+    /// </summary>
+    public void MonitorLoadout(AbilityLoadout loadout)
+    {
+        Loadout = loadout;
+        if (_loadout == loadout)
+        {
+            return;
+        }
+
+        Unsubscribe();
+        ClearEntries();
+        _loadout = loadout;
+        _loadout.SlotChanged += OnSlotChanged;
+
+        foreach (var slot in _loadout.GetSlots())
+        {
+            OnSlotChanged(slot, _loadout.GetSlot(slot));
         }
     }
 
@@ -131,23 +172,33 @@ public partial class AbilityBar : HBoxContainer
             button.Text = NameOf(definition);
         }
 
+        // Statement lambdas: a Callable can't return the bool? these calls produce.
         var id = ability.Id;
         if (Clickable && definition.IsCharged)
         {
             button.Connect(
                 BaseButton.SignalName.ButtonDown,
-                Callable.From(() => _component?.BeginCharge(id))
+                Callable.From(() =>
+                {
+                    Component?.BeginCharge(id);
+                })
             );
             button.Connect(
                 BaseButton.SignalName.ButtonUp,
-                Callable.From(() => _component?.ReleaseCharge(id))
+                Callable.From(() =>
+                {
+                    Component?.ReleaseCharge(id);
+                })
             );
         }
         else if (Clickable)
         {
             button.Connect(
                 BaseButton.SignalName.Pressed,
-                Callable.From(() => _component?.Activate(id))
+                Callable.From(() =>
+                {
+                    Component?.Activate(id);
+                })
             );
         }
 
@@ -184,6 +235,21 @@ public partial class AbilityBar : HBoxContainer
     }
 
     /// <summary>
+    /// Builds the control shown for a loadout slot that holds nothing. The default is a
+    /// disabled <see cref="Button"/> of the same size as the others.
+    /// </summary>
+    protected virtual Control CreateEmptyEntry(StringName slot)
+    {
+        return new Button
+        {
+            CustomMinimumSize = IconSize,
+            TooltipText = slot,
+            Disabled = true,
+            FocusMode = FocusModeEnum.None,
+        };
+    }
+
+    /// <summary>
     /// Refreshes an entry every frame. The default disables the button while the ability
     /// can't activate, shrinks the "Sweep" child as the cooldown progresses, widens the
     /// "Charge" child with the charge while the ability is held and writes the charge count
@@ -194,8 +260,7 @@ public partial class AbilityBar : HBoxContainer
         if (entry is BaseButton button)
         {
             // Never while held: a disabled button doesn't report its release.
-            button.Disabled =
-                !ability.IsCharging && !(_component?.CanActivate(ability.Id) ?? false);
+            button.Disabled = !ability.IsCharging && !(Component?.CanActivate(ability.Id) ?? false);
         }
 
         if (entry.GetNodeOrNull<Control>("Charge") is { } charge)
@@ -289,6 +354,36 @@ public partial class AbilityBar : HBoxContainer
         }
     }
 
+    private void OnSlotChanged(StringName slot, AbilityInstance? ability)
+    {
+        // Only this slot's entry is replaced, so a button held in another slot stays held.
+        var entry = ability is null ? CreateEmptyEntry(slot) : CreateEntry(ability);
+        AddChild(entry);
+        if (_slotEntries.TryGetValue(slot, out var previous))
+        {
+            MoveChild(entry, previous.GetIndex());
+            previous.QueueFree();
+        }
+
+        _slotEntries[slot] = entry;
+        if (ability is not null)
+        {
+            UpdateEntry(entry, ability);
+        }
+    }
+
+    private void MonitorExports()
+    {
+        if (Loadout is { } loadout && IsInstanceValid(loadout))
+        {
+            MonitorLoadout(loadout);
+        }
+        else
+        {
+            MonitorAbilityComponent(IsInstanceValid(Target) ? Target : null);
+        }
+    }
+
     private void Unsubscribe()
     {
         if (_component is not null && IsInstanceValid(_component))
@@ -297,16 +392,23 @@ public partial class AbilityBar : HBoxContainer
             _component.AbilityRevoked -= OnAbilityRevoked;
         }
 
+        if (_loadout is not null && IsInstanceValid(_loadout))
+        {
+            _loadout.SlotChanged -= OnSlotChanged;
+        }
+
         _component = null;
+        _loadout = null;
     }
 
     private void ClearEntries()
     {
-        foreach (var entry in _entries.Values)
+        foreach (var entry in _entries.Values.Concat(_slotEntries.Values))
         {
             entry.QueueFree();
         }
 
         _entries.Clear();
+        _slotEntries.Clear();
     }
 }
