@@ -6,11 +6,12 @@ Follow, trauma shake and bounds for 2D and 3D cameras. Each piece is a plain nod
 
 | Type | Kind | Role |
 |------|------|------|
-| `CameraFollow2D` / `CameraFollow3D` | Node | Moves the camera after a target: `Target`, `Offset`, `Smoothing`, `DeadZone`, `LookAhead`; `SetTarget`, `SnapToTarget`. |
-| `CameraShake2D` / `CameraShake3D` | Node | Trauma-based shake: `Decay`, `MaxOffset`, `MaxRotation`, `Frequency`, `Seed`; `AddTrauma`, `Trauma`. |
+| `CameraFollow2D` / `CameraFollow3D` | Node | Moves the camera after a target: `Target`, `Offset`, `Smoothing`, `DeadZone`, `LookAhead`, and in 2D `PixelSnap`; `SetTarget`, `SnapToTarget`. |
+| `CameraShake2D` / `CameraShake3D` | Node | Trauma-based shake: `Decay`, `MaxOffset`, `MaxRotation`, `Frequency`, `Seed`, and in 2D `PixelSnap`; `AddTrauma`, `Trauma`. |
 | `CameraBounds2D` | Node | Sets the camera's limits from a `TileMap` (a `TileMapLayer`'s used area) or a `Bounds` rectangle; `SetTileMap`, `SetBounds`, `Apply`. |
 | `CameraBounds3D` | Node | Keeps the camera's position inside a `Bounds` box; `SetBounds`. |
-| `CameraMath` | static class | The engine-free arithmetic behind them: trauma decay, shake amount, smoothing weight, dead zone, view clamping. |
+| `CameraPixelSnap` | enum | Whether a 2D node works in whole pixels: `FromViewport` (the default), `On`, `Off`. |
+| `CameraMath` | static class | The engine-free arithmetic behind them: trauma decay, shake amount, smoothing weight, dead zone, view clamping, pixel snapping. |
 
 ## Usage
 
@@ -31,7 +32,7 @@ follow.SetTarget(boss);         // glide to something else
 bounds.SetTileMap(nextLevel);   // a camera that outlives the level
 ```
 
-With no configuration, a follow tracks the camera's parent from where the scene put the camera, a shake waits for `AddTrauma`, and bounds without a tile map or box limit nothing.
+With no configuration, a follow tracks the camera's parent from where the scene put the camera, a shake waits for `AddTrauma`, and bounds without a tile map or box limit nothing. A pixel-art game needs nothing more either: turn on the project setting `rendering/2d/snap/snap_2d_transforms_to_pixel` and the 2D follow and shake work in whole pixels (see Pixel art below).
 
 ## Semantics
 
@@ -45,6 +46,11 @@ With no configuration, a follow tracks the camera's parent from where the scene 
   - **It adds to the camera and takes the same amount back**: `Offset` and rotation in 2D, `HOffset`/`VOffset` and rotation in 3D. Your own offset, a follow or a mouse-look keep working during a shake, and the camera is back as it was when the trauma runs out. Code that assigns the camera's rotation outright every frame overwrites the shake's rotation.
   - **2D rotation** only shows when the camera's `IgnoreRotation` is off, and isn't applied otherwise.
   - **No trauma, no cost.** The node stops processing until the next `AddTrauma`.
+- **Pixel art (2D).** With `snap_2d_transforms_to_pixel` on, Godot draws the camera and its target on whole pixels, each rounded by itself. While the camera keeps pace with the target at a fractional distance (smoothing, a look-ahead, a shake), the two round differently from frame to frame and the target flickers a pixel back and forth in the view.
+  - **`PixelSnap`** on `CameraFollow2D` keeps a moving camera a whole number of pixels from its target, and on `CameraShake2D` shakes the offset in whole pixels (the rotation isn't snapped). The default, `FromViewport`, turns it on exactly when the camera's viewport snaps 2D transforms to pixels, so it follows the project setting. `On` and `Off` override that.
+  - **The smoothing doesn't see the rounding.** The follow takes back what the snap added before it moves the camera again, so the camera is never more than half a pixel from where an unsnapped follow would have it, and still composes with other code that moves it. A camera at rest (the target is inside the dead zone, or the view is against a limit) stays where it is.
+  - **It works in world units,** which are pixels at the usual pixel-art setup: a low base resolution, the `viewport` stretch mode and the camera's `Zoom` at 1.
+  - **Move the camera when the target moves.** A character that moves in physics frames wants the camera's `ProcessCallback` on `Physics`. With `Idle`, the camera moves on rendered frames in which the target stood still, and above the physics rate the target judders in the view. That holds without pixel art too, but there every judder is a whole pixel.
 - **Bounds.**
   - `CameraBounds2D` writes the camera's `Limit*` once, in `_Ready` and whenever you call `SetTileMap`, `SetBounds` or `Apply` (after painting or erasing tiles, or moving the layer). A tile map's bounds are the outer edges of its used cells in global pixels.
   - `CameraBounds3D` clamps the camera's global position every frame, after the other nodes that move it. Give an axis that shouldn't be limited a large size. A box with no volume limits nothing.
