@@ -79,6 +79,13 @@ public partial class AbilityDefinition : Resource
     public ChargeCostMode CostMode { get; set; }
 
     /// <summary>
+    /// Which slots of an <c>AbilityLoadout</c> take the ability: those of the same
+    /// <c>Kind</c>, e.g. "passive", and those without one. Free-form.
+    /// </summary>
+    [Export]
+    public StringName SlotKind { get; set; } = "";
+
+    /// <summary>
     /// True if the ability is meant to be held and released (<c>BeginCharge</c> and
     /// <c>ReleaseCharge</c>) rather than activated at once.
     /// </summary>
