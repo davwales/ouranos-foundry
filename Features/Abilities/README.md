@@ -1,17 +1,19 @@
 # Abilities
 
-Cooldowns, charges and costs for anything a character, building or player can trigger: spells, skills, attacks, item uses, a paid double jump, a clicker upgrade. The engine handles only the bookkeeping: which abilities are held, whether one can activate, charges, recharge timers and lifecycle signals. It assumes nothing about what an ability does or which pool pays for it, so gameplay, UI, VFX and audio can each react without knowing about each other.
+Cooldowns, charges, costs and hold-to-charge activations for anything a character, building or player can trigger: spells, skills, attacks, item uses, a paid double jump, a clicker upgrade. The engine handles only the bookkeeping: which abilities are held, whether one can activate, charges, recharge timers and lifecycle signals. It assumes nothing about what an ability does or which pool pays for it, so gameplay, UI, VFX and audio can each react without knowing about each other.
 
 ## Pieces
 
 | Type | Kind | Role |
 |------|------|------|
-| `AbilityDefinition` | Resource | One ability: `Id`, `DisplayName`, `Description`, `Icon`, `Cost`, `CostType`, `Cooldown`, `MaxCharges`. Optional hook: `OnActivated`. |
-| `AbilityComponent` | Node | The abilities of its owner: `Grant`, `Revoke`, `HasAbility`, `GetAbility`, `GetAbilities`, `CanActivate`, `Activate`, `ResetCooldown`, `ResetCooldowns`, `SetEnabled`, `Advance`. Cost wiring: `CostCheck`, `CostPayer`. |
-| `AbilityInstance` | Resource | One held ability: `Definition`, `Id`, `Charges`, `MaxCharges`, `CooldownRemaining`, `CooldownDuration`, `CooldownProgress`, `IsReady`. Created by the component. |
-| `AbilityBar` | HBoxContainer | Ability bar: a button per ability with its icon (or name), cooldown sweep, countdown, charge count and tooltip. |
+| `AbilityDefinition` | Resource | One ability: `Id`, `DisplayName`, `Description`, `Icon`, `Cost`, `CostType`, `Cooldown`, `MaxCharges`, and for held abilities `MinChargeTime`, `MaxChargeTime`, `CostMode`. Optional hook: `OnActivated`. |
+| `AbilityComponent` | Node | The abilities of its owner: `Grant`, `Revoke`, `HasAbility`, `GetAbility`, `GetAbilities`, `CanActivate`, `Activate`, `BeginCharge`, `ReleaseCharge`, `CancelCharge`, `ResetCooldown`, `ResetCooldowns`, `SetEnabled`, `Advance`. Cost wiring: `CostCheck`, `CostPayer`. |
+| `AbilityInstance` | Resource | One held ability: `Definition`, `Id`, `Charges`, `MaxCharges`, `CooldownRemaining`, `CooldownDuration`, `CooldownProgress`, `IsReady`, `IsCharging`, `ChargeTime`, `Charge`. Created by the component. |
+| `AbilityBar` | HBoxContainer | Ability bar: a button per ability with its icon (or name), cooldown sweep, countdown, charge count, tooltip and, while held, how far it's charged. |
 | `Cooldown` | Node | A standalone cooldown with charges for anything that isn't an ability: `Start`, `Reset`, `SetPaused`, `Advance`, `IsReady`, `Charges`, `Remaining`, `Progress`. |
 | `CooldownTracker` | C# class | The engine-free charge and recharge logic behind both, for use in plain C# code. |
+| `ChargeTracker` | C# class | The engine-free hold logic behind a charged ability: `Begin`, `Advance`, `Release`, `Reset`, `Time`, `Charge`. |
+| `ChargeCostMode` | Enum | How a held ability pays its `Cost`: `Fixed`, `Scaled`, `Drained`. |
 | `AbilityFailureReason` | Enum | Why an activation failed: `Blocked`, `OnCooldown`, `CannotPay`. |
 
 ## Usage
@@ -69,6 +71,40 @@ abilities.CostPayer = (ability, cost) =>
 
 Without a `CostCheck` every cost is affordable, and without a `CostPayer` nothing is deducted.
 
+### Charged and held abilities
+
+For a charged jump, a drawn bow or a channelled beam, give the definition a `MaxChargeTime` and hold it instead of activating it:
+
+```csharp
+if (Input.IsActionJustPressed("jump"))
+{
+    abilities.BeginCharge("jump");
+}
+
+if (Input.IsActionJustReleased("jump"))
+{
+    abilities.ReleaseCharge("jump");
+}
+
+abilities.AbilityActivated += ability =>
+{
+    if (ability.Id == "jump")
+    {
+        Jump(MaxJumpHeight * ability.Charge);
+    }
+};
+```
+
+`ability.Charge` grows from 0 to 1 over `MaxChargeTime` (`ability.ChargeTime` is the time held) and is still set while `OnActivated` and `AbilityActivated` run. `CostMode` picks how `Cost` is paid:
+
+| `CostMode` | Paid |
+|------------|------|
+| `Fixed` (default) | `Cost` on release, whatever the charge. |
+| `Scaled` | `Cost` × `Charge` on release. The charge stops growing at what the pool can pay. |
+| `Drained` | `Cost` per second while held, nothing on release. Released automatically when it can no longer be paid. |
+
+For a beam, use `Drained` with no `MaxChargeTime` and apply its effect while `ability.IsCharging`. An `AbilityBar` button holds a charged ability for as long as it's pressed.
+
 ### Standalone cooldowns
 
 Use a `Cooldown` node for a timer that isn't an ability, such as a weapon's fire rate:
@@ -117,14 +153,16 @@ func _on_ability_activated(ability) -> void:
   | The cost can be paid (`CostCheck`) | `CannotPay` |
 
   The first failing check emits `ActivationFailed(ability, reason)` and `Activate` returns false, with nothing paid or used. Otherwise it pays the cost, uses a charge, calls the definition's `OnActivated`, emits `AbilityActivated(ability)` and returns true. An unknown id pushes a warning and returns false without a signal.
+- **Holding:** `BeginCharge(id)` runs the activation checks (with the cost at the starting charge, so a `Scaled` or `Drained` ability starts for free) and, if they pass, starts the hold and emits `ChargeStarted(ability)`; otherwise it emits `ActivationFailed`. Nothing is paid or used yet. `ReleaseCharge(id)` ends the hold and activates exactly as `Activate` does, checks included, at the charge reached. A hold shorter than `MinChargeTime` emits `ChargeCancelled(ability)` instead, as do `CancelCharge(id)` and revoking the ability. The hold advances with the cooldowns (`UpdateMode`), and `ChargeTime` stops at `MaxChargeTime`. With a `MaxChargeTime` of 0 the hold has no limit and `Charge` is always 1.
+- **`Activate` on a charged ability** skips the hold: it activates at the current charge, which is 0 unless it's being held, and a `Drained` ability pays nothing.
 - **`CanActivate(id)`** runs the same checks without changing or emitting anything, so it's safe every frame: for greying out buttons or for AI. It's false for an unknown id.
-- **Costs:** a cost of 0 or less is free and skips the cost check and payment altogether. The cost is read once per activation, so the amount checked is the amount paid.
+- **Costs:** a cost of 0 or less is free and skips the cost check and payment altogether. The cost is read once per activation, so the amount checked is the amount paid. `GetCost` receives the charge: `Scaled` multiplies by it, and for `Drained` the result is the cost per second, checked and paid on every step of the hold.
 - **Charges and cooldowns:** an ability holds up to `MaxCharges` charges and starts full. Activating uses one. Charges recharge one at a time, each taking `Cooldown`: the recharge starts when the first charge is used, using more charges doesn't restart it, and when a charge comes back the next recharge starts straight away until the ability is full. A large delta restores every charge it covers and carries the remainder into the next recharge. `CooldownRemaining` and `CooldownProgress` (0 to 1) describe the recharge in progress, and are 0 and 1 when full.
 - **No cooldown:** with a `Cooldown` of 0 activating doesn't use up a charge, so the ability is always ready and emits no `ChargeRestored` or `AbilityReady`.
 - **Cooldown length** is read (`GetCooldown`) each time a recharge starts and fixed for that recharge as `CooldownDuration`. A change applies from the next recharge on.
 - **Timing:** `UpdateMode` picks what advances the cooldowns: `Process` (default) or `Physics` delta, or `Manual`, where only your calls to `Advance(amount)` do. Use `Manual` for turn-based games: `Advance(1)` once per turn makes `Cooldown` count turns. Pausing the tree (or the node's `ProcessMode`) pauses its cooldowns.
 - **Disabling:** `SetEnabled(false)` fails every activation with `Blocked`, for a silence, a stun or a cutscene. Cooldowns keep running.
-- **Signals:** `AbilityGranted(ability)`, `AbilityRevoked(ability)`, `AbilityActivated(ability)`, `ActivationFailed(ability, reason)`, `ChargeRestored(ability)` once per charge that comes back, and `AbilityReady(ability)` when the ability goes from no charges to at least one. `ResetCooldown(id)` and `ResetCooldowns()` restore every charge at once and emit the same two signals.
+- **Signals:** `AbilityGranted(ability)`, `AbilityRevoked(ability)`, `AbilityActivated(ability)`, `ActivationFailed(ability, reason)`, `ChargeStarted(ability)` and `ChargeCancelled(ability)` for holds, `ChargeRestored(ability)` once per charge (stored use) that comes back, and `AbilityReady(ability)` when the ability goes from no charges to at least one. `ResetCooldown(id)` and `ResetCooldowns()` restore every charge at once and emit the same two signals.
 - Signal handlers and hooks may grant, revoke or activate abilities, including the one being processed. `GetAbilities` returns a snapshot in grant order, so it's safe to revoke abilities while iterating it.
 - **`Cooldown`** follows the same charge rules with its own `Duration`, `MaxCharges` and `UpdateMode`, and emits `Started()`, `ChargeRestored(charges)` and `BecameReady()`. `SetPaused(true)` stops only the automatic countdown: a direct `Advance` call still counts down. `SetDuration` applies from the next recharge on. `SetMaxCharges` keeps a full cooldown full; otherwise new charges arrive empty and recharge in turn, and lowering it drops the charges above the new maximum. A full cooldown does no per-frame work.
 
@@ -150,7 +188,7 @@ func _on_ability_activated(ability) -> void:
   }
   ```
 
-- **Cooldown reduction, discounts and requirements:** subclass `AbilityComponent` and override `GetCooldown`, `GetCost` or `CanUse`. For example, cooldown reduction from a [`StatBlock`](../../Core/README.md#stats):
+- **Cooldown reduction, discounts and requirements:** subclass `AbilityComponent` and override `GetCooldown`, `GetCost(ability, charge)` or `CanUse`. For example, cooldown reduction from a [`StatBlock`](../../Core/README.md#stats):
 
   ```csharp
   [GlobalClass]

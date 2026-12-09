@@ -52,5 +52,24 @@ public partial class AbilityInstance : Resource
     /// </summary>
     public bool IsReady => Tracker.IsReady;
 
+    /// <summary>
+    /// True while the ability is held, between <c>BeginCharge</c> and its release.
+    /// </summary>
+    public bool IsCharging => ChargeTracker.IsCharging;
+
+    /// <summary>
+    /// How long the ability has been held, up to its <c>MaxChargeTime</c>. Still set while
+    /// <c>OnActivated</c> and <c>AbilityActivated</c> run, and 0 afterwards.
+    /// </summary>
+    public double ChargeTime => ChargeTracker.Time;
+
+    /// <summary>
+    /// 0..1: <see cref="ChargeTime"/> as a share of the definition's <c>MaxChargeTime</c>.
+    /// Always 1 for an ability without one.
+    /// </summary>
+    public float Charge => (float)ChargeTracker.Charge;
+
     internal CooldownTracker Tracker { get; } = new();
+
+    internal ChargeTracker ChargeTracker { get; } = new();
 }
