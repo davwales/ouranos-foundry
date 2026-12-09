@@ -15,8 +15,6 @@ namespace Ouranos.Foundry.Features.Camera.Nodes;
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
 public partial class CameraFollow3D : Node
 {
-    private const float LookAheadHalfLife = 0.15f;
-
     /// <summary>What to follow. Unset, it is the camera's parent.</summary>
     [Export]
     public Node3D? Target { get; private set; }
@@ -45,6 +43,22 @@ public partial class CameraFollow3D : Node
     /// <summary>How far the camera leads the target, in seconds of the target's velocity.</summary>
     [Export(PropertyHint.Range, "0,1,0.01,or_greater,suffix:s")]
     public float LookAhead { get; private set; }
+
+    /// <summary>
+    /// Seconds the lead takes to cover half the way to where it should be, so turning
+    /// around pans the view instead of snapping it, and the uneven velocity of a physics
+    /// body sampled per frame averages out. 0: no easing.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,1,0.01,or_greater,suffix:s")]
+    public float LookAheadSmoothing { get; private set; } = 0.15f;
+
+    /// <summary>
+    /// The fastest the lead moves, in metres a second. 0: no limit. With
+    /// <see cref="LookAheadSmoothing"/> at 0 the lead moves at exactly this speed and then
+    /// holds, without the slow tail of an eased one.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,50,0.1,or_greater,suffix:m/s")]
+    public float LookAheadSpeed { get; private set; }
 
     private Camera3D? _camera;
     private Vector3 _lastTargetPosition;
@@ -79,10 +93,7 @@ public partial class CameraFollow3D : Node
         var targetPosition = Target.GlobalPosition + Offset;
         var velocity = (targetPosition - _lastTargetPosition) / step;
         _lastTargetPosition = targetPosition;
-        _lookAhead = _lookAhead.Lerp(
-            velocity * LookAhead,
-            CameraMath.SmoothingWeight(LookAheadHalfLife, step)
-        );
+        _lookAhead = MoveLookAhead(velocity * LookAhead, step);
 
         var position = _camera.GlobalPosition;
         var destination =
@@ -91,6 +102,12 @@ public partial class CameraFollow3D : Node
             destination,
             CameraMath.SmoothingWeight(Smoothing, step)
         );
+    }
+
+    private Vector3 MoveLookAhead(Vector3 lead, float delta)
+    {
+        var eased = _lookAhead.Lerp(lead, CameraMath.SmoothingWeight(LookAheadSmoothing, delta));
+        return LookAheadSpeed > 0f ? _lookAhead.MoveToward(eased, LookAheadSpeed * delta) : eased;
     }
 
     /// <summary>Follows another target, gliding to it. Null stops the camera where it is.</summary>

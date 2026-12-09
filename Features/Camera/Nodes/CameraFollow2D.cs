@@ -18,10 +18,6 @@ namespace Ouranos.Foundry.Features.Camera.Nodes;
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
 public partial class CameraFollow2D : Node
 {
-    // Look-ahead eases in and out by itself, so turning around pans the view instead of
-    // snapping it, and the uneven velocity of a physics body sampled per frame averages out.
-    private const float LookAheadHalfLife = 0.15f;
-
     /// <summary>
     /// What to follow. Unset, it is the camera's parent, and <c>Offset</c> becomes the
     /// camera's position relative to it: the camera stays where the scene put it.
@@ -53,6 +49,22 @@ public partial class CameraFollow2D : Node
     /// </summary>
     [Export]
     public Vector2 LookAhead { get; private set; }
+
+    /// <summary>
+    /// Seconds the lead takes to cover half the way to where it should be, so turning
+    /// around pans the view instead of snapping it, and the uneven velocity of a physics
+    /// body sampled per frame averages out. 0: no easing.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,1,0.01,or_greater,suffix:s")]
+    public float LookAheadSmoothing { get; private set; } = 0.15f;
+
+    /// <summary>
+    /// The fastest the lead moves, in pixels a second. 0: no limit. With
+    /// <see cref="LookAheadSmoothing"/> at 0 the lead moves at exactly this speed and then
+    /// holds, without the slow tail of an eased one.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,500,1,or_greater,suffix:px/s")]
+    public float LookAheadSpeed { get; private set; }
 
     /// <summary>
     /// For pixel art: keeps a moving camera a whole number of pixels from its target. Both
@@ -146,10 +158,7 @@ public partial class CameraFollow2D : Node
         var targetPosition = Target.GlobalPosition + Offset;
         var velocity = (targetPosition - _lastTargetPosition) / delta;
         _lastTargetPosition = targetPosition;
-        _lookAhead = _lookAhead.Lerp(
-            velocity * LookAhead,
-            CameraMath.SmoothingWeight(LookAheadHalfLife, delta)
-        );
+        _lookAhead = MoveLookAhead(velocity * LookAhead, delta);
 
         var from = _camera.GlobalPosition - _pixelShift;
         var destination =
@@ -172,6 +181,12 @@ public partial class CameraFollow2D : Node
                 position.Y == from.Y ? current.Y : snapped.Y
             )
         );
+    }
+
+    private Vector2 MoveLookAhead(Vector2 lead, float delta)
+    {
+        var eased = _lookAhead.Lerp(lead, CameraMath.SmoothingWeight(LookAheadSmoothing, delta));
+        return LookAheadSpeed > 0f ? _lookAhead.MoveToward(eased, LookAheadSpeed * delta) : eased;
     }
 
     private Vector2 SnapToPixels(Camera2D camera, Vector2 position, Node2D target)
