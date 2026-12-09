@@ -75,6 +75,7 @@ From GDScript, call the same methods and connect to the same signals. `MovementI
 - `Direction` comes from `Input.GetVector`, so it is circular and at most one unit long. `Deadzone` is passed through; negative uses the actions' own.
 - `Target` is set only on ticks where the player asks for a destination: on a click of `TargetButton`, and for as long as it stays held, so dragging keeps following the cursor. Clicks are taken from unhandled input, so clicking on UI doesn't move the character. `TargetButton = None` turns the mouse off.
 - `SetTarget(worldPosition)` reports a target on the next read, for a gamepad-driven cursor or touch.
+- While the player types in a text field (a debug console, a chat box, a name entry), the direction and jump read as nothing, because polled actions see every held key and typing `d` would otherwise walk the character. Mouse targets still work. `IgnoreActionsWhileTyping = false` turns this off. Game code that polls `Input` itself can make the same check with `TextInputFocus.IsTyping(this)` ([Core](../../Core/README.md#text-input-focus)).
 - An empty action name disables that input, e.g. `JumpAction = ""` when the game decides jumps itself. A name that isn't in the Input Map warns once and is ignored.
 
 ### VectorMovement2D

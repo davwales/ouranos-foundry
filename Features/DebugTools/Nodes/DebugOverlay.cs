@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Core.Utils;
+using Ouranos.Foundry.Features.DebugTools.Utils;
 
 namespace Ouranos.Foundry.Features.DebugTools.Nodes;
 
@@ -38,7 +39,17 @@ public partial class DebugOverlay : PanelContainer
     [Export]
     public bool EnabledInRelease { get; private set; }
 
+    /// <summary>
+    /// The text size in pixels. 0 picks one from the viewport's height
+    /// (<see cref="DebugFont.AutoSize"/>), so low-resolution games get small text.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,64,1,or_greater")]
+    public int FontSize { get; private set; }
+
     private Label? _label;
+    private StyleBoxFlat? _style;
+    private Viewport? _viewport;
+    private bool _anchored;
     private double _sinceRefresh;
 
     /// <summary>False in a release build, unless <c>EnabledInRelease</c> is set here or on
@@ -62,29 +73,21 @@ public partial class DebugOverlay : PanelContainer
         MouseFilter = MouseFilterEnum.Ignore;
         if (GetParent() is CanvasLayer or Viewport or null)
         {
+            _anchored = true;
             SetAnchorsPreset(LayoutPreset.TopRight);
             GrowHorizontal = GrowDirection.Begin;
-            OffsetLeft = OffsetRight = -8;
-            OffsetTop = OffsetBottom = 8;
         }
 
-        AddThemeStyleboxOverride(
-            "panel",
-            new StyleBoxFlat
-            {
-                BgColor = new Color(0, 0, 0, 0.6f),
-                ContentMarginLeft = 8,
-                ContentMarginRight = 8,
-                ContentMarginTop = 4,
-                ContentMarginBottom = 4,
-            }
-        );
+        _style = new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0.6f) };
+        AddThemeStyleboxOverride("panel", _style);
         _label = new Label { MouseFilter = MouseFilterEnum.Ignore };
-        _label.AddThemeFontOverride("font", DebugConsole.CreateMonospaceFont());
-        _label.AddThemeFontSizeOverride("font_size", 13);
+        _label.AddThemeFontOverride("font", DebugFont.Create());
+        _label.AddThemeConstantOverride("line_spacing", 0);
         AddChild(_label);
 
         RegisterToggles();
+        WatchViewport();
+        ApplyLayout();
         Refresh();
     }
 
@@ -93,7 +96,19 @@ public partial class DebugOverlay : PanelContainer
         if (IsNodeReady() && IsEnabled)
         {
             RegisterToggles();
+            WatchViewport();
+            ApplyLayout();
         }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_viewport is not null && IsInstanceValid(_viewport))
+        {
+            _viewport.SizeChanged -= ApplyLayout;
+        }
+
+        _viewport = null;
     }
 
     public override void _Process(double delta)
@@ -118,6 +133,27 @@ public partial class DebugOverlay : PanelContainer
     public void Unwatch(string label)
     {
         DebugWatches.Unwatch(label);
+    }
+
+    /// <summary>Sets the text size in pixels. 0 picks one from the viewport's height.</summary>
+    public void SetFontSize(int size)
+    {
+        FontSize = size;
+        ApplyLayout();
+    }
+
+    /// <summary>
+    /// Moves the overlay's top edge down the viewport, as a fraction of its height. The
+    /// console does this while it is open, so that the overlay sits below it and not over
+    /// its output. Only for an overlay that anchors itself to the corner (a child of a
+    /// <c>CanvasLayer</c> or a viewport); one inside your own layout stays put.
+    /// </summary>
+    public void SetTopEdge(float fraction)
+    {
+        if (_anchored)
+        {
+            AnchorTop = AnchorBottom = Mathf.Clamp(fraction, 0f, 1f);
+        }
     }
 
     /// <summary>Re-reads every value now.</summary>
@@ -164,6 +200,32 @@ public partial class DebugOverlay : PanelContainer
             string.Create(culture, $"Memory {memoryMb:0.0} MB"),
             string.Create(culture, $"Nodes {nodes:0}"),
         ];
+    }
+
+    private void WatchViewport()
+    {
+        _viewport = GetViewport();
+        _viewport?.SizeChanged += ApplyLayout;
+    }
+
+    // Text size, padding and the gap to the corner all follow the font size.
+    private void ApplyLayout()
+    {
+        if (_label is null || _style is null)
+        {
+            return;
+        }
+
+        var size = DebugFont.Resolve(FontSize, GetViewport());
+        var margin = Mathf.Max(2, Mathf.RoundToInt(size * 0.5f));
+        _label.AddThemeFontSizeOverride("font_size", size);
+        _style.ContentMarginLeft = _style.ContentMarginRight = margin;
+        _style.ContentMarginTop = _style.ContentMarginBottom = Mathf.Max(1, margin / 2);
+        if (_anchored)
+        {
+            OffsetLeft = OffsetRight = -margin;
+            OffsetTop = OffsetBottom = margin;
+        }
     }
 
     // Owned by this node, so they end when it exits the tree.

@@ -263,3 +263,21 @@ DebugWatches.Watch(this, "Speed", () => body.Velocity.Length());
 - **Lifetime** follows the [event bus](#event-bus): an owned registration ends when its owner exits the tree, and a registration whose owner, or whose handler's Godot object, has been freed is dropped. Disposing the returned `IDisposable` ends it at once.
 - **Threads.** Handlers and getters run on the thread that calls `Execute` or `Read`, which is the main thread for the console.
 - **Built in:** `StateDebugLabel` and `StateDebugLabel3D` register `state_labels`. ProceduralGeneration's `BlueprintDebugOverlay` registers `procgen_overlay` and a `procgen_<layer>` per drawer.
+
+## Text input focus
+
+`TextInputFocus.IsTyping(node)` is true while a text field has the keyboard: a `LineEdit` being edited (so also a `SpinBox`) or an editable `TextEdit`, in the node's viewport or in the root window. Godot's polling calls (`Input.IsActionPressed`, `IsActionJustPressed`, `GetVector`) see every held key whichever control the key press went to, so gameplay that polls must check for itself:
+
+```csharp
+public override void _PhysicsProcess(double delta)
+{
+    if (TextInputFocus.IsTyping(this))
+    {
+        return; // The player is typing in the console, a chat box or a name field.
+    }
+
+    if (Input.IsActionJustPressed("dash")) { … }
+}
+```
+
+It reads the focus, so it needs no reference to whatever owns the text field. CharacterControllers' `InputHandlerComponent` checks it by default, and the DebugTools console is one such text field. Input handled in `_UnhandledInput` needs no check for key presses that type text, because the text field consumes those; the console also swallows the rest while it is open.

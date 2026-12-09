@@ -23,6 +23,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 | [Stats](Core/README.md#stats) (Core) | `StatBlock` with base values, ordered add/percent/multiply/override modifiers by source, and clamping |
 | [EventBus](Core/README.md#event-bus) (Core) | Typed, global publish/subscribe with node-owned subscriptions and a GDScript signal bridge |
 | [DebugCommands](Core/README.md#debug-commands) (Core) | Global registries of debug commands, toggles and watches that any code can add to |
+| [TextInputFocus](Core/README.md#text-input-focus) (Core) | Tells gameplay that polls `Input` when the keyboard is busy typing text |
 
 ## Requirements
 

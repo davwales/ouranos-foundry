@@ -1,6 +1,7 @@
 #nullable enable
 
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.CharacterControllers.Types;
 
 namespace Ouranos.Foundry.Features.CharacterControllers.Nodes;
@@ -40,6 +41,14 @@ public partial class InputHandlerComponent : Node
     /// </summary>
     [Export]
     public float Deadzone { get; private set; } = 0.2f;
+
+    /// <summary>
+    /// Report no direction and no jump while the player types in a text field (a console, a
+    /// chat box, a name entry), so that typing <c>d</c> doesn't walk the character. Mouse
+    /// targets still work.
+    /// </summary>
+    [Export]
+    public bool IgnoreActionsWhileTyping { get; private set; } = true;
 
     private bool _actionsChecked;
     private bool _left;
@@ -82,6 +91,11 @@ public partial class InputHandlerComponent : Node
             {
                 target = ToWorld(GetViewport().GetMousePosition());
             }
+        }
+
+        if (IgnoreActionsWhileTyping && TextInputFocus.IsTyping(this))
+        {
+            return new MovementInput(Vector2.Zero, target);
         }
 
         return new MovementInput(

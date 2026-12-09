@@ -15,7 +15,10 @@ namespace Ouranos.Foundry.Features.DebugTools.Nodes;
 /// An in-game command console for every <see cref="DebugCommands"/> command: toggle it with
 /// <c>ToggleKey</c> (backtick by default), type a command, Enter runs it. Up/Down walk the
 /// history and Tab completes. Use it as an autoload. It uses a child
-/// <see cref="DebugOverlay"/> or creates one. In release builds, unless
+/// <see cref="DebugOverlay"/> or creates one. While it is open the keyboard is the console's:
+/// no key event reaches <c>_UnhandledInput</c>, and code that polls <c>Input</c> can ask
+/// <see cref="TextInputFocus.IsTyping"/>. Its text follows the viewport's height, so it fits
+/// a low-resolution game. In release builds, unless
 /// <c>EnabledInRelease</c> is set, it and the overlay stay in the tree hidden and inert, so
 /// game code can keep calling them.
 /// </summary>
@@ -39,9 +42,20 @@ public partial class DebugConsole : CanvasLayer
     [Export]
     public bool PauseWhileOpen { get; private set; }
 
-    /// <summary>The console's height, as a fraction of the screen.</summary>
+    /// <summary>
+    /// The console's height, as a fraction of the screen. On a small viewport it grows past
+    /// this to keep <see cref="MinVisibleLines"/> lines of output in view.
+    /// </summary>
     [Export(PropertyHint.Range, "0.1,1,0.05")]
     public float Height { get; private set; } = 0.4f;
+
+    /// <summary>
+    /// The text size in pixels. 0 picks one from the viewport's height
+    /// (<see cref="DebugFont.AutoSize"/>): 14 at 720p and above, down to 8 for a 320x180
+    /// viewport.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,64,1,or_greater")]
+    public int FontSize { get; private set; }
 
     [Export]
     public int MaxHistory { get; private set; } = 50;
@@ -54,6 +68,9 @@ public partial class DebugConsole : CanvasLayer
     [Signal]
     public delegate void ToggledEventHandler(bool open);
 
+    /// <summary>The output lines the console keeps in view however small the viewport.</summary>
+    public const int MinVisibleLines = 6;
+
     private static readonly Color ErrorColor = new(1f, 0.45f, 0.4f);
     private static readonly Color EchoColor = new(0.6f, 0.6f, 0.65f);
 
@@ -63,6 +80,10 @@ public partial class DebugConsole : CanvasLayer
     private IDisposable? _attributed;
     private Control? _previousFocus;
     private bool _pausedTree;
+    private StyleBoxFlat? _panelStyle;
+    private StyleBoxFlat? _inputStyle;
+    private VBoxContainer? _column;
+    private Viewport? _viewport;
 
     public bool IsOpen { get; private set; }
 
@@ -100,6 +121,7 @@ public partial class DebugConsole : CanvasLayer
         {
             Visible = false;
             SetProcessInput(false);
+            SetProcessShortcutInput(false);
             return;
         }
 
@@ -110,6 +132,12 @@ public partial class DebugConsole : CanvasLayer
         BuildUi();
         MoveChild(Overlay, -1);
         ConnectInput();
+        if (FontSize > 0)
+        {
+            Overlay.SetFontSize(FontSize);
+        }
+
+        Relayout();
         SetOpen(false);
         RegisterCommands();
         _attributed = DebugCommands.RegisterAttributed(GetType().Assembly);
@@ -132,6 +160,12 @@ public partial class DebugConsole : CanvasLayer
             Input.GuiInput -= OnInputGuiInput;
         }
 
+        if (_viewport is not null && IsInstanceValid(_viewport))
+        {
+            _viewport.SizeChanged -= OnViewportSizeChanged;
+        }
+
+        _viewport = null;
         if (IsOpen)
         {
             SetOpen(false);
@@ -156,6 +190,25 @@ public partial class DebugConsole : CanvasLayer
         else if (IsOpen && inputEvent.IsActionPressed("ui_cancel"))
         {
             Close();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (IsOpen && inputEvent is InputEventKey { Pressed: true })
+        {
+            // A click elsewhere can take the input line's focus. Typing takes it back,
+            // before the GUI sees this key, so the key isn't lost.
+            FocusInput();
+        }
+    }
+
+    /// <summary>
+    /// While the console is open, swallows every key event its input line didn't use (a bare
+    /// Shift, a key release, F-keys), so none reaches <c>_UnhandledKeyInput</c> or
+    /// <c>_UnhandledInput</c> and fires a gameplay action.
+    /// </summary>
+    public override void _ShortcutInput(InputEvent inputEvent)
+    {
+        if (IsOpen && inputEvent is InputEventKey)
+        {
             GetViewport().SetInputAsHandled();
         }
     }
@@ -271,6 +324,20 @@ public partial class DebugConsole : CanvasLayer
     }
 
     /// <summary>
+    /// Sets the text size in pixels, for the console and its overlay. 0 picks one from the
+    /// viewport's height.
+    /// </summary>
+    public void SetFontSize(int size)
+    {
+        FontSize = size;
+        Overlay?.SetFontSize(size);
+        if (IsEnabled && IsInsideTree())
+        {
+            Relayout();
+        }
+    }
+
+    /// <summary>
     /// Adds a command that calls <paramref name="handler"/>, for GDScript:
     /// <c>Console.Register("spawn", "Spawn an enemy", spawn)</c>. Arguments arrive as ints,
     /// floats, bools or strings. C# calls <c>DebugCommands.Register</c> directly.
@@ -280,36 +347,18 @@ public partial class DebugConsole : CanvasLayer
         DebugCommands.Register(name, description, handler);
     }
 
-    internal static Font CreateMonospaceFont()
-    {
-        return new SystemFont
-        {
-            FontNames = ["monospace", "Consolas", "Menlo", "DejaVu Sans Mono", "Courier New"],
-        };
-    }
-
     /// <summary>
     /// Creates <c>Panel</c>, <c>Output</c> and <c>Input</c>. Override to build another
-    /// layout; keep the three properties set.
+    /// layout; keep the three properties set. Sizes are set by <see cref="ApplyLayout"/>.
     /// </summary>
     protected virtual void BuildUi()
     {
         Panel = new PanelContainer { Name = "Panel" };
         Panel.SetAnchorsPreset(Control.LayoutPreset.TopWide);
-        Panel.AnchorBottom = Height;
-        Panel.AddThemeStyleboxOverride(
-            "panel",
-            new StyleBoxFlat
-            {
-                BgColor = new Color(0.04f, 0.04f, 0.06f, 0.92f),
-                ContentMarginLeft = 8,
-                ContentMarginRight = 8,
-                ContentMarginTop = 6,
-                ContentMarginBottom = 6,
-            }
-        );
+        _panelStyle = new StyleBoxFlat { BgColor = new Color(0.04f, 0.04f, 0.06f, 0.92f) };
+        Panel.AddThemeStyleboxOverride("panel", _panelStyle);
 
-        var font = CreateMonospaceFont();
+        var font = DebugFont.Create();
         Output = new RichTextLabel
         {
             Name = "Output",
@@ -320,7 +369,6 @@ public partial class DebugConsole : CanvasLayer
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
         };
         Output.AddThemeFontOverride("normal_font", font);
-        Output.AddThemeFontSizeOverride("normal_font_size", 14);
 
         Input = new LineEdit
         {
@@ -330,13 +378,64 @@ public partial class DebugConsole : CanvasLayer
             CaretBlink = true,
         };
         Input.AddThemeFontOverride("font", font);
-        Input.AddThemeFontSizeOverride("font_size", 14);
 
-        var column = new VBoxContainer();
-        column.AddChild(Output);
-        column.AddChild(Input);
-        Panel.AddChild(column);
+        // The default theme's line edit is padded for a desktop UI: too tall at 180p.
+        _inputStyle = new StyleBoxFlat { BgColor = new Color(1f, 1f, 1f, 0.07f) };
+        Input.AddThemeStyleboxOverride("normal", _inputStyle);
+        Input.AddThemeStyleboxOverride("read_only", _inputStyle);
+        Input.AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
+
+        _column = new VBoxContainer();
+        _column.AddChild(Output);
+        _column.AddChild(Input);
+        Panel.AddChild(_column);
         AddChild(Panel);
+    }
+
+    /// <summary>
+    /// Sizes the UI for <paramref name="fontSize"/>: the text, the padding, and the panel's
+    /// height (<c>Height</c> of the viewport, or more to fit <see cref="MinVisibleLines"/>).
+    /// Runs after <see cref="BuildUi"/> and whenever the viewport is resized or the font size
+    /// is set. Override it to size a layout of your own.
+    /// </summary>
+    protected virtual void ApplyLayout(int fontSize)
+    {
+        if (Panel is null || Output is null || Input is null)
+        {
+            return;
+        }
+
+        var margin = Mathf.Max(2, Mathf.RoundToInt(fontSize * 0.5f));
+        var gap = Mathf.Max(1, margin / 2);
+        var inputPadding = Mathf.Max(1, fontSize / 4);
+
+        Output.AddThemeFontSizeOverride("normal_font_size", fontSize);
+        Input.AddThemeFontSizeOverride("font_size", fontSize);
+        _column?.AddThemeConstantOverride("separation", gap);
+        if (_panelStyle is not null)
+        {
+            _panelStyle.ContentMarginLeft = _panelStyle.ContentMarginRight = margin;
+            _panelStyle.ContentMarginTop = _panelStyle.ContentMarginBottom = gap + 1;
+        }
+
+        if (_inputStyle is not null)
+        {
+            _inputStyle.ContentMarginLeft = _inputStyle.ContentMarginRight = inputPadding * 2;
+            _inputStyle.ContentMarginTop = _inputStyle.ContentMarginBottom = inputPadding;
+        }
+
+        // Height is a share of the screen, but 40% of 180 px is three lines.
+        var viewportHeight = GetViewport()?.GetVisibleRect().Size.Y ?? 0f;
+        var lineHeight = Output.GetThemeFont("normal_font").GetHeight(fontSize);
+        var needed =
+            (MinVisibleLines * lineHeight)
+            + Input.GetThemeFont("font").GetHeight(fontSize)
+            + (2 * inputPadding)
+            + gap
+            + (2 * (gap + 1));
+        var share = viewportHeight > 0 ? Mathf.Max(Height, needed / viewportHeight) : Height;
+        Panel.AnchorBottom = Mathf.Clamp(share, 0f, 1f);
+        Panel.OffsetBottom = 0;
     }
 
     private void ConnectInput()
@@ -345,6 +444,44 @@ public partial class DebugConsole : CanvasLayer
         {
             Input.TextSubmitted += Submit;
             Input.GuiInput += OnInputGuiInput;
+        }
+
+        _viewport = GetViewport();
+        _viewport?.SizeChanged += OnViewportSizeChanged;
+    }
+
+    private void OnViewportSizeChanged()
+    {
+        Relayout();
+    }
+
+    private void Relayout()
+    {
+        ApplyLayout(DebugFont.Resolve(FontSize, GetViewport()));
+        PlaceOverlay();
+    }
+
+    // Below the open console, so the overlay never covers the output.
+    private void PlaceOverlay()
+    {
+        Overlay?.SetTopEdge(IsOpen && Panel is not null ? Panel.AnchorBottom : 0f);
+    }
+
+    private void FocusInput()
+    {
+        if (Input is null || !Input.IsInsideTree() || !Input.IsVisibleInTree())
+        {
+            return;
+        }
+
+        if (!Input.HasFocus())
+        {
+            Input.GrabFocus();
+        }
+
+        if (!Input.IsEditing())
+        {
+            Input.Edit();
         }
     }
 
@@ -399,11 +536,12 @@ public partial class DebugConsole : CanvasLayer
         var changed = IsOpen != open;
         IsOpen = open;
         Panel?.Visible = open;
+        PlaceOverlay();
 
         if (open)
         {
             _previousFocus = GetViewport()?.GuiGetFocusOwner();
-            Input?.CallDeferred(Control.MethodName.GrabFocus);
+            Callable.From(FocusInput).CallDeferred();
             if (PauseWhileOpen && IsInsideTree() && !GetTree().Paused)
             {
                 GetTree().Paused = true;
