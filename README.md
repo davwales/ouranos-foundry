@@ -16,6 +16,7 @@ Reusable game features for Godot 4 C#: genre- and perspective-agnostic, and they
 | [LootTables](Features/LootTables/README.md) | Weighted, deterministic, nestable loot tables as Godot resources |
 | [Persistence](Features/Persistence/README.md) | Save slots for any `ISaveable`: atomic, versioned JSON files with migrations |
 | [ProceduralGeneration](Features/ProceduralGeneration/README.md) | Seeded world blueprint and on-demand chunk generation pipeline |
+| [Quests](Features/Quests/README.md) | Quests with count and reach objectives driven by events, achievements on the same progress logic, a quest log and saving |
 | [Reputation](Features/Reputation/README.md) | Standing per scope (region, faction, town, character) with inheritance along the scope tree, pinned scopes, named tiers and inspector conditions |
 | [SceneFlow](Features/SceneFlow/README.md) | Scene changes with transitions and background loading, splash screens, and a pausable game loop |
 | [StatusEffects](Features/StatusEffects/README.md) | Timed, ticking and stacking buffs and debuffs with a buff bar |
