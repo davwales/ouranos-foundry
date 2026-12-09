@@ -45,9 +45,18 @@ public static class HitRules
             return true;
         }
 
+        return IsUnderSource(source, hurtbox);
+    }
+
+    /// <summary>
+    /// True when <paramref name="node"/> is <paramref name="source"/> or somewhere under
+    /// it: a projectile neither hits nor is stopped by whoever fired it.
+    /// </summary>
+    public static bool IsUnderSource(Node? source, Node node)
+    {
         return source is not null
             && GodotObject.IsInstanceValid(source)
-            && source.IsAncestorOf(hurtbox);
+            && (source == node || source.IsAncestorOf(node));
     }
 
     private static bool IsNeutral(StringName? team)
