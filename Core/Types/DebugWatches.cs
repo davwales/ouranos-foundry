@@ -102,7 +102,7 @@ public static class DebugWatches
             }
         }
 
-        watch.Track(owner, target);
+        watch.Watch(owner, target, () => Remove(watch));
         return watch;
     }
 
@@ -122,13 +122,8 @@ public static class DebugWatches
         }
     }
 
-    private sealed class Entry(string label, Func<object?> getter) : IDisposable
+    private sealed class Entry(string label, Func<object?> getter) : OwnedRegistration
     {
-        private Node? _owner;
-        private GodotObject? _target;
-        private Callable _onOwnerExiting;
-        private bool _disposed;
-
         public string Label { get; } = label;
 
         public Func<object?> Getter { get; } = getter;
@@ -136,44 +131,6 @@ public static class DebugWatches
         // Set when a newer watch of the same label took this one's place.
         public bool Replaced { get; set; }
 
-        public bool IsLive =>
-            !_disposed
-            && !Replaced
-            && (_owner is null || GodotObject.IsInstanceValid(_owner))
-            && (_target is null || GodotObject.IsInstanceValid(_target));
-
-        public void Track(Node? owner, GodotObject? target)
-        {
-            _owner = owner;
-            _target = target;
-            if (owner is not null)
-            {
-                _onOwnerExiting = Callable.From(Dispose);
-                owner.Connect(
-                    Node.SignalName.TreeExiting,
-                    _onOwnerExiting,
-                    (uint)GodotObject.ConnectFlags.OneShot
-                );
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            Remove(this);
-            if (
-                _owner is not null
-                && GodotObject.IsInstanceValid(_owner)
-                && _owner.IsConnected(Node.SignalName.TreeExiting, _onOwnerExiting)
-            )
-            {
-                _owner.Disconnect(Node.SignalName.TreeExiting, _onOwnerExiting);
-            }
-        }
+        public override bool IsLive => base.IsLive && !Replaced;
     }
 }

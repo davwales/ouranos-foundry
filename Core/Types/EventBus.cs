@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 
 namespace Ouranos.Foundry.Core.Types;
 
@@ -32,7 +33,7 @@ public static class EventBus
     public static IDisposable Subscribe<T>(Action<T> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Add(new Subscription(typeof(T), handler, null));
+        return Add(new Subscription(typeof(T), handler), null);
     }
 
     /// <summary>
@@ -44,13 +45,7 @@ public static class EventBus
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(handler);
-        var subscription = new Subscription(typeof(T), handler, owner);
-        owner.Connect(
-            Node.SignalName.TreeExiting,
-            subscription.OnOwnerExiting,
-            (uint)GodotObject.ConnectFlags.OneShot
-        );
-        return Add(subscription);
+        return Add(new Subscription(typeof(T), handler), owner);
     }
 
     public static void Publish<T>(T evt)
@@ -92,7 +87,7 @@ public static class EventBus
         }
     }
 
-    private static Subscription Add(Subscription subscription)
+    private static Subscription Add(Subscription subscription, Node? owner)
     {
         // Copy on write, so Publish can iterate without holding the lock.
         var type = subscription.Type;
@@ -103,6 +98,10 @@ public static class EventBus
                 : [subscription];
         }
 
+        // The handler's own Godot object, if it is a method of one: freeing it ends the subscription.
+        subscription.Watch(owner, subscription.Handler.Target as GodotObject, () =>
+            Remove(subscription)
+        );
         return subscription;
     }
 
@@ -127,54 +126,10 @@ public static class EventBus
         }
     }
 
-    private sealed class Subscription : IDisposable
+    private sealed class Subscription(Type type, Delegate handler) : OwnedRegistration
     {
-        private readonly Node? _owner;
+        public Type Type { get; } = type;
 
-        // The Godot object the handler is a method of, if any. Freeing it ends the subscription.
-        private readonly GodotObject? _target;
-        private bool _disposed;
-
-        public Subscription(Type type, Delegate handler, Node? owner)
-        {
-            Type = type;
-            Handler = handler;
-            _owner = owner;
-            _target = handler.Target as GodotObject;
-            if (owner is not null)
-            {
-                OnOwnerExiting = Callable.From(Dispose);
-            }
-        }
-
-        public Type Type { get; }
-
-        public Delegate Handler { get; }
-
-        public Callable OnOwnerExiting { get; }
-
-        public bool IsLive =>
-            !_disposed
-            && (_owner is null || GodotObject.IsInstanceValid(_owner))
-            && (_target is null || GodotObject.IsInstanceValid(_target));
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            Remove(this);
-            if (
-                _owner is not null
-                && GodotObject.IsInstanceValid(_owner)
-                && _owner.IsConnected(Node.SignalName.TreeExiting, OnOwnerExiting)
-            )
-            {
-                _owner.Disconnect(Node.SignalName.TreeExiting, OnOwnerExiting);
-            }
-        }
+        public Delegate Handler { get; } = handler;
     }
 }
