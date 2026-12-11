@@ -40,11 +40,9 @@ public partial class CityBlueprintPass : BlueprintPass
         foreach (var region in worldState.Regions)
         {
             var cityCountInRegion = GetCityCountForRegion(rng, region, definitions, genConfig);
-            var placedCities = new List<Vector2I>();
-
             for (var i = 0; i < cityCountInRegion; i++)
             {
-                var position = FindCityPosition(rng, region, placedCities, worldState, genConfig);
+                var position = FindCityPosition(rng, region, worldState, genConfig);
                 if (position is null)
                 {
                     continue;
@@ -53,7 +51,6 @@ public partial class CityBlueprintPass : BlueprintPass
                 var city = CreateCity(rng, i, position.Value, region, definitions, naming);
                 worldState.Cities.Add(city);
                 region.CityIds.Add(city.Id);
-                placedCities.Add(position.Value);
                 cityCount++;
             }
         }
@@ -76,7 +73,6 @@ public partial class CityBlueprintPass : BlueprintPass
     private static Vector2I? FindCityPosition(
         SeededRng rng,
         Region region,
-        List<Vector2I> existingCities,
         WorldState worldState,
         GenerationConfig config
     )
@@ -96,31 +92,12 @@ public partial class CityBlueprintPass : BlueprintPass
             // cell when MinRegionSize is large relative to the region spacing.
             var position = (region.Center + offset).Clamp(Vector2I.Zero, worldMax);
 
-            var tooClose = false;
-            foreach (var existing in existingCities)
-            {
-                if (position.DistanceTo(existing) < config.MinCityDistance)
-                {
-                    tooClose = true;
-                    break;
-                }
-            }
-
-            if (tooClose)
-            {
-                continue;
-            }
-
-            foreach (var city in worldState.Cities)
-            {
-                if (position.DistanceTo(city.Position) < config.MinCityDistance)
-                {
-                    tooClose = true;
-                    break;
-                }
-            }
-
-            if (!tooClose)
+            // Every city placed so far, in this region or another, is in worldState.Cities.
+            if (
+                !worldState.Cities.Any(city =>
+                    position.DistanceTo(city.Position) < config.MinCityDistance
+                )
+            )
             {
                 return position;
             }

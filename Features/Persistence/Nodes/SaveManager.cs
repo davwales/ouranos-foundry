@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Godot;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Features.Persistence.Types;
+using Ouranos.Foundry.Features.Persistence.Utils;
 
 namespace Ouranos.Foundry.Features.Persistence.Nodes;
 
@@ -42,18 +43,7 @@ public partial class SaveManager : Node
     /// <summary>Every manager in the tree is in this group; see <c>Find</c>.</summary>
     public const string Group = "save_manager";
 
-    // The layout of the file itself, as opposed to Version, the game's data version.
-    // 2 added the header line; a format 1 file is the body alone.
-    private const int FileFormat = 2;
-    private const string BackupSuffix = ".bak";
-    private const string TempSuffix = ".tmp";
     private const string BackupKey = "backup";
-
-    private const string FormatKey = "format";
-    private const string VersionKey = "version";
-    private const string SavedAtKey = "saved_at";
-    private const string MetadataKey = "metadata";
-    private const string DataKey = "data";
 
     /// <summary>Where slot files are written. <c>user://</c> paths are per user and game.</summary>
     [Export]
@@ -104,7 +94,7 @@ public partial class SaveManager : Node
     [Signal]
     public delegate void LoadFailedEventHandler(string slot, string error);
 
-    private readonly List<ISaveable> _registered = [];
+    private readonly SaveableSet _saveables = new();
 
     // SaveKey to entry, from the last save or load.
     private Godot.Collections.Dictionary<string, Variant> _data = [];
@@ -148,15 +138,12 @@ public partial class SaveManager : Node
     /// </summary>
     public void Register(ISaveable saveable)
     {
-        if (!_registered.Contains(saveable))
-        {
-            _registered.Add(saveable);
-        }
+        _saveables.Register(saveable);
     }
 
     public void Unregister(ISaveable saveable)
     {
-        _registered.Remove(saveable);
+        _saveables.Unregister(saveable);
     }
 
     /// <summary>
@@ -173,7 +160,7 @@ public partial class SaveManager : Node
         }
 
         _writes.Wait();
-        return Finish(slot, write.Run(this));
+        return Finish(slot, Write(write.Path, write.File, KeepBackup));
     }
 
     /// <summary>
@@ -193,8 +180,10 @@ public partial class SaveManager : Node
         }
 
         // The worker gets a copy: the held data may change while it encodes.
-        write = write with { Contents = write.Contents.Duplicate(true) };
-        var task = _writes.ContinueWith(_ => write.Run(this), TaskScheduler.Default);
+        var path = write.Path;
+        var file = write.File.Duplicate(true);
+        var keepBackup = KeepBackup;
+        var task = _writes.ContinueWith(_ => Write(path, file, keepBackup), TaskScheduler.Default);
         _writes = task;
         return Finish(slot, await task);
     }
@@ -241,7 +230,7 @@ public partial class SaveManager : Node
     /// </summary>
     public bool Restore(ISaveable saveable)
     {
-        return ResolveKey(saveable) is { } key && TryRestore(key, saveable, out _);
+        return SaveableSet.ResolveKey(saveable) is { } key && TryRestore(key, saveable, out _);
     }
 
     /// <summary>
@@ -315,7 +304,7 @@ public partial class SaveManager : Node
         try
         {
             File.Delete(path);
-            File.Delete(path + BackupSuffix);
+            File.Delete(path + SaveFile.BackupSuffix);
             return true;
         }
         catch (Exception e)
@@ -359,9 +348,9 @@ public partial class SaveManager : Node
 
         return new SaveSlotInfo(
             slot,
-            header[VersionKey].AsInt32(),
-            DateTimeOffset.FromUnixTimeSeconds(header[SavedAtKey].AsInt64()).UtcDateTime,
-            ToStringDictionary(header[MetadataKey], MetadataKey),
+            header[SaveFile.VersionKey].AsInt32(),
+            DateTimeOffset.FromUnixTimeSeconds(header[SaveFile.SavedAtKey].AsInt64()).UtcDateTime,
+            SaveFile.ToStringDictionary(header[SaveFile.MetadataKey], SaveFile.MetadataKey),
             header[BackupKey].AsBool()
         );
     }
@@ -383,12 +372,18 @@ public partial class SaveManager : Node
         {
             try
             {
-                var file = ReadHeader(isBackup ? path + BackupSuffix : path);
+                var file = SaveFile.ReadHeader(
+                    isBackup ? path + SaveFile.BackupSuffix : path,
+                    Decode
+                );
                 return new()
                 {
-                    [VersionKey] = file[VersionKey].AsInt32(),
-                    [SavedAtKey] = file[SavedAtKey].AsInt64(),
-                    [MetadataKey] = ToStringDictionary(file[MetadataKey], MetadataKey),
+                    [SaveFile.VersionKey] = file[SaveFile.VersionKey].AsInt32(),
+                    [SaveFile.SavedAtKey] = file[SaveFile.SavedAtKey].AsInt64(),
+                    [SaveFile.MetadataKey] = SaveFile.ToStringDictionary(
+                        file[SaveFile.MetadataKey],
+                        SaveFile.MetadataKey
+                    ),
                     [BackupKey] = isBackup,
                 };
             }
@@ -452,22 +447,22 @@ public partial class SaveManager : Node
             );
         }
 
-        return ToStringDictionary(Json.ToNative(json.Data), "The save file");
+        return SaveFile.ToStringDictionary(Json.ToNative(json.Data), "The save file");
     }
 
     private Godot.Collections.Dictionary<string, Variant> ReadData(
         Godot.Collections.Dictionary<string, Variant> file
     )
     {
-        var format = file[FormatKey].AsInt32();
-        if (format > FileFormat)
+        var format = file[SaveFile.FormatKey].AsInt32();
+        if (format > SaveFile.Format)
         {
             throw new FormatException(
-                $"The save uses file format {format}; this version of Foundry reads up to {FileFormat}."
+                $"The save uses file format {format}; this version of Foundry reads up to {SaveFile.Format}."
             );
         }
 
-        var version = file[VersionKey].AsInt32();
+        var version = file[SaveFile.VersionKey].AsInt32();
         if (version > Version)
         {
             throw new FormatException(
@@ -475,7 +470,7 @@ public partial class SaveManager : Node
             );
         }
 
-        var data = ToStringDictionary(file[DataKey], DataKey);
+        var data = SaveFile.ToStringDictionary(file[SaveFile.DataKey], SaveFile.DataKey);
         return version < Version ? Migrate(data, version) : data;
     }
 
@@ -492,7 +487,7 @@ public partial class SaveManager : Node
             Node.SignalName.Ready,
             Callable.From(() =>
             {
-                if (AsSaveable(node) is { } saveable)
+                if (ScriptSaveable.From(node) is { } saveable)
                 {
                     Restore(saveable);
                 }
@@ -526,7 +521,7 @@ public partial class SaveManager : Node
 
         try
         {
-            saveable.Load(ToStringDictionary(entry, $"The entry '{key}'"));
+            saveable.Load(SaveFile.ToStringDictionary(entry, $"The entry '{key}'"));
             return true;
         }
         catch (Exception e)
@@ -537,69 +532,9 @@ public partial class SaveManager : Node
         }
     }
 
-    // Registered saveables first, then the group's nodes in tree order. Skips duplicate keys.
     private List<(string Key, ISaveable Saveable)> CollectSaveables()
     {
-        var saveables = _registered.ToList();
-        if (IsInsideTree() && !string.IsNullOrEmpty(SaveGroup))
-        {
-            foreach (var node in GetTree().GetNodesInGroup(SaveGroup))
-            {
-                if (AsSaveable(node) is { } saveable)
-                {
-                    saveables.Add(saveable);
-                }
-                else
-                {
-                    GD.PushWarning(
-                        $"SaveManager: {node.GetPath()} is in group '{SaveGroup}' but is not an ISaveable and has no save() and load(data) methods."
-                    );
-                }
-            }
-        }
-
-        var byKey = new Dictionary<string, ISaveable>();
-        foreach (var saveable in saveables)
-        {
-            if (ResolveKey(saveable) is not { } key)
-            {
-                continue;
-            }
-
-            if (!byKey.TryAdd(key, saveable) && !ReferenceEquals(byKey[key], saveable))
-            {
-                GD.PushError($"SaveManager: two saveables use the SaveKey '{key}'; skipping one.");
-            }
-        }
-
-        return [.. byKey.Select(pair => (pair.Key, pair.Value))];
-    }
-
-    private static ISaveable? AsSaveable(Node node)
-    {
-        return node as ISaveable
-            ?? (
-                node.HasMethod(ScriptSaveable.SaveMethod)
-                && node.HasMethod(ScriptSaveable.LoadMethod)
-                    ? new ScriptSaveable(node)
-                    : null
-            );
-    }
-
-    private static string? ResolveKey(ISaveable saveable)
-    {
-        if (saveable.SaveKey is { Length: > 0 } key)
-        {
-            return key;
-        }
-
-        if (saveable is Node node && node.IsInsideTree())
-        {
-            return node.GetPath();
-        }
-
-        GD.PushError($"SaveManager: {saveable} has no SaveKey and is not a node in the tree.");
-        return null;
+        return _saveables.Collect(IsInsideTree() ? GetTree() : null, SaveGroup);
     }
 
     private string GetGlobalSlotPath(string slot)
@@ -622,7 +557,7 @@ public partial class SaveManager : Node
 
     // Reads every saveable into a copy of the held data, which it then replaces. Null, after
     // reporting the failure, when the slot name is invalid or a saveable throws.
-    private PendingWrite? Collect(
+    private (string Path, Godot.Collections.Dictionary<string, Variant> File)? Collect(
         string slot,
         Godot.Collections.Dictionary<string, Variant>? metadata
     )
@@ -646,13 +581,31 @@ public partial class SaveManager : Node
         _data = data;
         var file = new Godot.Collections.Dictionary<string, Variant>
         {
-            [FormatKey] = FileFormat,
-            [VersionKey] = Version,
-            [SavedAtKey] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            [MetadataKey] = metadata ?? [],
-            [DataKey] = data,
+            [SaveFile.FormatKey] = SaveFile.Format,
+            [SaveFile.VersionKey] = Version,
+            [SaveFile.SavedAtKey] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            [SaveFile.MetadataKey] = metadata ?? [],
+            [SaveFile.DataKey] = data,
         };
-        return new PendingWrite(path, file, KeepBackup);
+        return (path, file);
+    }
+
+    // Null, or what went wrong. Runs on a worker thread during SaveAsync.
+    private Exception? Write(
+        string path,
+        Godot.Collections.Dictionary<string, Variant> file,
+        bool keepBackup
+    )
+    {
+        try
+        {
+            SaveFile.Write(path, file, Encode, keepBackup);
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
     }
 
     // On the main thread. The manager may have been freed while a background save ran.
@@ -683,158 +636,14 @@ public partial class SaveManager : Node
     {
         try
         {
-            return Decode(Body(File.ReadAllBytes(path)));
+            return SaveFile.Read(path, Decode);
         }
-        catch (Exception e) when (File.Exists(path + BackupSuffix))
+        catch (Exception e) when (File.Exists(path + SaveFile.BackupSuffix))
         {
             GD.PushWarning(
                 $"SaveManager: slot '{slot}' is unreadable ({e.Message}); loading its backup."
             );
-            return Decode(Body(File.ReadAllBytes(path + BackupSuffix)));
-        }
-    }
-
-    // The header fields, from the first line alone when the file has a header line.
-    private Godot.Collections.Dictionary<string, Variant> ReadHeader(string path)
-    {
-        string? line;
-        using (var reader = new StreamReader(path, Encoding.UTF8))
-        {
-            line = reader.ReadLine();
-        }
-
-        // A format 1 JSON save is one line holding everything, header fields included.
-        return ParseHeader(line) ?? Decode(Body(File.ReadAllBytes(path)));
-    }
-
-    private static Godot.Collections.Dictionary<string, Variant>? ParseHeader(string? line)
-    {
-        using var json = new Json();
-        if (string.IsNullOrEmpty(line) || json.Parse(line) != Error.Ok)
-        {
-            return null;
-        }
-
-        var value = Json.ToNative(json.Data);
-        if (value.VariantType != Variant.Type.Dictionary)
-        {
-            return null;
-        }
-
-        var header = ToStringDictionary(value, "The header");
-        return
-            header.ContainsKey(VersionKey)
-            && header.ContainsKey(SavedAtKey)
-            && header.ContainsKey(MetadataKey)
-            ? header
-            : null;
-    }
-
-    // What Encode wrote: the bytes after the header line, or all of them in a format 1 file.
-    private static byte[] Body(byte[] bytes)
-    {
-        var end = Array.IndexOf(bytes, (byte)'\n');
-        if (end < 0)
-        {
-            return bytes;
-        }
-
-        var header = ParseHeader(Encoding.UTF8.GetString(bytes, 0, end));
-        return header is null || header.ContainsKey(DataKey) ? bytes : bytes[(end + 1)..];
-    }
-
-    // Copies into a String-keyed dictionary, whether the source was typed or not.
-    private static Godot.Collections.Dictionary<string, Variant> ToStringDictionary(
-        Variant value,
-        string what
-    )
-    {
-        if (value.VariantType != Variant.Type.Dictionary)
-        {
-            throw new FormatException($"{what} is not a dictionary.");
-        }
-
-        var result = new Godot.Collections.Dictionary<string, Variant>();
-        foreach (var (key, item) in value.AsGodotDictionary())
-        {
-            result[key.AsString()] = item;
-        }
-
-        return result;
-    }
-
-    // One save on its way to the disk; Run may be called on a worker thread.
-    private sealed record PendingWrite(
-        string TargetPath,
-        Godot.Collections.Dictionary<string, Variant> Contents,
-        bool KeepBackup
-    )
-    {
-        // Null, or what went wrong.
-        public Exception? Run(SaveManager manager)
-        {
-            try
-            {
-                var header = Contents.Duplicate();
-                header.Remove(DataKey);
-                var headerLine = Json.Stringify(Json.FromNative(header)) + "\n";
-                Write([.. Encoding.UTF8.GetBytes(headerLine), .. manager.Encode(Contents)]);
-                return null;
-            }
-            catch (Exception e)
-            {
-                return e;
-            }
-        }
-
-        // Write and flush a temp file, then swap it in: a crash mid-write leaves the
-        // previous save intact, and the swap keeps it as the backup.
-        private void Write(byte[] bytes)
-        {
-            if (Path.GetDirectoryName(TargetPath) is { } directory)
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            var tempPath = TargetPath + TempSuffix;
-            using (var stream = File.Create(tempPath))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-
-            if (KeepBackup && File.Exists(TargetPath))
-            {
-                File.Replace(tempPath, TargetPath, TargetPath + BackupSuffix);
-            }
-            else
-            {
-                File.Move(tempPath, TargetPath, overwrite: true);
-            }
-        }
-    }
-
-    // A node saved through script methods instead of ISaveable, e.g. one written in GDScript.
-    private sealed class ScriptSaveable(Node node) : ISaveable
-    {
-        public const string SaveMethod = "save";
-        public const string LoadMethod = "load";
-        private const string KeyProperty = "save_key";
-
-        // The node's save_key when it has one, else its path.
-        public string SaveKey =>
-            node.Get(KeyProperty).AsString() is { Length: > 0 } key ? key
-            : node.IsInsideTree() ? node.GetPath()
-            : "";
-
-        public Godot.Collections.Dictionary<string, Variant> Save()
-        {
-            return ToStringDictionary(node.Call(SaveMethod), $"{node.Name}.{SaveMethod}()");
-        }
-
-        public void Load(Godot.Collections.Dictionary<string, Variant> data)
-        {
-            node.Call(LoadMethod, data);
+            return SaveFile.Read(path + SaveFile.BackupSuffix, Decode);
         }
     }
 }

@@ -45,51 +45,18 @@ public abstract partial class DebugDrawer : Node
     {
         var font = ThemeDB.FallbackFont;
         var outline = new Color(0, 0, 0, 0.7f);
-        var offset = 1f;
-        font.DrawString(
-            canvas.GetCanvasItem(),
-            position + new Vector2(-offset, 0),
-            text,
-            HorizontalAlignment.Center,
-            -1,
-            fontSize,
-            outline
-        );
-        font.DrawString(
-            canvas.GetCanvasItem(),
-            position + new Vector2(offset, 0),
-            text,
-            HorizontalAlignment.Center,
-            -1,
-            fontSize,
-            outline
-        );
-        font.DrawString(
-            canvas.GetCanvasItem(),
-            position + new Vector2(0, -offset),
-            text,
-            HorizontalAlignment.Center,
-            -1,
-            fontSize,
-            outline
-        );
-        font.DrawString(
-            canvas.GetCanvasItem(),
-            position + new Vector2(0, offset),
-            text,
-            HorizontalAlignment.Center,
-            -1,
-            fontSize,
-            outline
-        );
-        font.DrawString(
-            canvas.GetCanvasItem(),
-            position,
-            text,
-            HorizontalAlignment.Center,
-            -1,
-            fontSize,
-            fillColor
-        );
+        Vector2[] offsets = [Vector2.Left, Vector2.Right, Vector2.Up, Vector2.Down, Vector2.Zero];
+        foreach (var offset in offsets)
+        {
+            font.DrawString(
+                canvas.GetCanvasItem(),
+                position + offset,
+                text,
+                HorizontalAlignment.Center,
+                -1,
+                fontSize,
+                offset == Vector2.Zero ? fillColor : outline
+            );
+        }
     }
 }

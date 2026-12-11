@@ -92,7 +92,7 @@ public partial class WorldGenerator : Node, ISaveable
     private readonly Dictionary<Vector2I, CancellationTokenSource> _inFlightChunks = [];
 
     // EditedTiles of chunks that unloaded, applied again when they regenerate.
-    private readonly Dictionary<Vector2I, Dictionary<int, int>> _unloadedChunkEdits = [];
+    private ChunkEditStore _unloadedChunkEdits = new();
     private SemaphoreSlim _chunkJobSlots = new(1);
 
     private const string BlueprintKey = "blueprint";
@@ -256,7 +256,9 @@ public partial class WorldGenerator : Node, ISaveable
         var data = new Godot.Collections.Dictionary<string, Variant>
         {
             [ChunkSizeTilesKey] = ResolvedChunkConfig.ChunkSizeTiles,
-            [ChunkEditsKey] = SaveChunkEdits(),
+            [ChunkEditsKey] = _unloadedChunkEdits.Save(
+                _generatedChunks.Select(pair => (pair.Key, pair.Value.EditedTiles))
+            ),
         };
 
         if (WorldState.IsBlueprintGenerated)
@@ -293,16 +295,12 @@ public partial class WorldGenerator : Node, ISaveable
             throw new InvalidOperationException(error);
         }
 
-        foreach (var (coords, tiles) in edits)
-        {
-            _unloadedChunkEdits[coords] = tiles;
-        }
+        _unloadedChunkEdits = edits;
     }
 
-    private Dictionary<Vector2I, Dictionary<int, int>> LoadChunkEdits(
-        Godot.Collections.Dictionary<string, Variant> data
-    )
+    private ChunkEditStore LoadChunkEdits(Godot.Collections.Dictionary<string, Variant> data)
     {
+        var edits = new ChunkEditStore();
         var savedSize = data[ChunkSizeTilesKey].AsInt32();
         if (savedSize != ResolvedChunkConfig.ChunkSizeTiles)
         {
@@ -310,20 +308,10 @@ public partial class WorldGenerator : Node, ISaveable
                 $"WorldGenerator: the save's chunks are {savedSize} tiles wide, not "
                     + $"{ResolvedChunkConfig.ChunkSizeTiles}; its edited tiles are dropped."
             );
-            return [];
+            return edits;
         }
 
-        var edits = new Dictionary<Vector2I, Dictionary<int, int>>();
-        foreach (var chunk in data[ChunkEditsKey].AsGodotArray())
-        {
-            var edit = chunk.AsGodotDictionary();
-            edits[edit["coords"].AsVector2I()] = edit["tiles"]
-                .AsInt32Array()
-                .Chunk(2)
-                .Where(pair => pair.Length == 2)
-                .ToDictionary(pair => pair[0], pair => pair[1]);
-        }
-
+        edits.Load(data[ChunkEditsKey].AsGodotArray());
         return edits;
     }
 
@@ -338,38 +326,6 @@ public partial class WorldGenerator : Node, ISaveable
         {
             return (nameof(WorldGenerator), e);
         }
-    }
-
-    // One entry per chunk with edits, sorted by coordinates so equal worlds save equally.
-    private Godot.Collections.Array SaveChunkEdits()
-    {
-        var edits = _generatedChunks
-            .Select(pair => (Coords: pair.Key, Tiles: pair.Value.EditedTiles))
-            .Concat(
-                _unloadedChunkEdits.Select(pair =>
-                    (Coords: pair.Key, Tiles: (IReadOnlyDictionary<int, int>)pair.Value)
-                )
-            )
-            .Where(edit => edit.Tiles.Count > 0)
-            .OrderBy(edit => edit.Coords.X)
-            .ThenBy(edit => edit.Coords.Y);
-
-        var array = new Godot.Collections.Array();
-        foreach (var (coords, tiles) in edits)
-        {
-            array.Add(
-                new Godot.Collections.Dictionary<string, Variant>
-                {
-                    ["coords"] = coords,
-                    ["tiles"] = tiles
-                        .OrderBy(tile => tile.Key)
-                        .SelectMany(tile => new[] { tile.Key, tile.Value })
-                        .ToArray(),
-                }
-            );
-        }
-
-        return array;
     }
 
     // A cancelled job may still be reading the old instance, so never clear it in place.
@@ -391,10 +347,7 @@ public partial class WorldGenerator : Node, ISaveable
 
         if (_generatedChunks.Remove(coords, out var chunk))
         {
-            if (chunk.EditedTiles.Count > 0)
-            {
-                _unloadedChunkEdits[coords] = new(chunk.EditedTiles);
-            }
+            _unloadedChunkEdits.Keep(coords, chunk.EditedTiles);
 
             Log($"Chunk {coords} unloaded.", LogLevel.Verbose);
             EmitSignal(SignalName.ChunkUnloaded, coords);
@@ -422,8 +375,7 @@ public partial class WorldGenerator : Node, ISaveable
             var buffer = await GenerateChunkAsync(Config, Definitions, chunkCoords, job.Token);
             if (IsCurrentJob(chunkCoords, job))
             {
-                _unloadedChunkEdits.Remove(chunkCoords, out var edits);
-                var chunk = new ChunkData(buffer, edits);
+                var chunk = new ChunkData(buffer, _unloadedChunkEdits.Take(chunkCoords));
                 _generatedChunks[chunkCoords] = chunk;
                 Log(
                     $"Chunk {chunkCoords} generated. Type: {chunk.Type}, "
