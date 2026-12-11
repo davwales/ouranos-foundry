@@ -5,33 +5,48 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Features.Health.Utils;
+using Range = Godot.Range;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
 
+/// <summary>
+/// A list of health bars, one row per registered component: a party, a boss's parts. The
+/// built-in row is a label and a flat bar; override <see cref="CreateRow"/> and
+/// <see cref="UpdateRow"/> for your own.
+/// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
 public partial class GroupedHealthManager : Control
 {
-    [Export]
-    public float BarWidth { get; private set; } = 200f;
+    private const string LabelName = "Label";
+    private const string BarName = "Bar";
 
     [Export]
-    public float BarHeight { get; private set; } = 16f;
+    public HealthComponent? Target { get; private set; }
 
+    /// <summary>
+    /// The row's text: <c>{Name}</c>, <c>{Current}</c>, <c>{Max}</c> and <c>{Fraction}</c>
+    /// (a percentage) are replaced.
+    /// </summary>
     [Export]
-    public Color BarFullColor { get; private set; } = Colors.Red;
+    public string LabelFormat { get; private set; } = "{Name}";
 
+    /// <summary>The look of the built-in rows.</summary>
+    [ExportGroup("Built-in Row")]
     [Export]
-    public Color BarEmptyColor { get; private set; } = new(0.15f, 0.15f, 0.15f, 1f);
+    public float LabelWidth { get; private set; } = 70f;
 
     [Export]
     public int FontSize { get; private set; } = 14;
 
     [Export]
-    public string LabelFormat { get; private set; } = "{Name}";
+    public Vector2 BarSize { get; private set; } = new(130, 16);
 
     [Export]
-    public HealthComponent? Target { get; private set; }
+    public Color FillColor { get; private set; } = Colors.Red;
+
+    [Export]
+    public Color BackgroundColor { get; private set; } = new(0.15f, 0.15f, 0.15f);
 
     private readonly Dictionary<HealthComponent, BarEntry> _entries = [];
 
@@ -49,11 +64,17 @@ public partial class GroupedHealthManager : Control
         };
         AddChild(_container);
 
-        CustomMinimumSize = new Vector2(BarWidth, 0);
+        CustomMinimumSize = CustomMinimumSize.Max(new Vector2(LabelWidth + BarSize.X, 0));
 
         if (Target is not null)
         {
             MonitorHealthComponent(Target);
+        }
+
+        // Components registered before this node was ready, e.g. from their own _Ready.
+        foreach (var (component, label) in _registered.ToArray())
+        {
+            ShowRow(component, label);
         }
     }
 
@@ -116,67 +137,76 @@ public partial class GroupedHealthManager : Control
 
     private void ShowRow(HealthComponent component, string? label)
     {
-        if (_entries.ContainsKey(component))
+        if (_container is null || _entries.ContainsKey(component))
         {
             return;
         }
 
         string entityName = label ?? component.GetParent()?.Name ?? "Entity";
-        var (row, fillBar, nameLabel) = CreateBarRow(entityName);
-        _container?.AddChild(row);
-
-        var connection = new HealthMonitorConnection();
-        connection.Monitor(
-            component,
-            (current, max) => OnComponentHealthChanged(component, current, max),
-            null,
-            max => OnComponentMaxHealthChanged(component, max)
-        );
+        var row = CreateRow(component, entityName);
+        _container.AddChild(row);
 
         Action treeHandler = () => HideRow(component);
         var treeCallable = Callable.From(treeHandler);
         component.Connect(Node.SignalName.TreeExiting, treeCallable);
 
+        var connection = new HealthMonitorConnection();
         _entries[component] = new BarEntry(
             row,
-            fillBar,
-            nameLabel,
-            entityName,
+            row.FindChild(BarName, owned: false) as Range,
+            row.FindChild(LabelName, owned: false) as Label,
             connection,
             treeCallable
         );
-
-        UpdateLabel(component, entityName);
-        UpdateFill(component, component.CurrentHealth, component.MaxHealth);
+        connection.Monitor(component, (_, _) => UpdateRow(row, component, entityName));
     }
 
-    private (HBoxContainer row, ColorRect fillBar, Label nameLabel) CreateBarRow(string entityName)
+    /// <summary>
+    /// Builds the row for a component. The default is a label named "Label" beside a
+    /// <c>ProgressBar</c> named "Bar"; a row of your own with a <c>Label</c> and any
+    /// <c>Range</c> under those names is kept up to date by the default
+    /// <see cref="UpdateRow"/>.
+    /// </summary>
+    protected virtual Control CreateRow(HealthComponent component, string entityName)
     {
         var row = new HBoxContainer();
 
-        var nameLabel = new Label
+        var label = new Label
         {
-            CustomMinimumSize = new Vector2(BarWidth * 0.35f, 0),
+            Name = LabelName,
+            CustomMinimumSize = new Vector2(LabelWidth, 0),
             ClipText = true,
         };
-        nameLabel.AddThemeFontSizeOverride("font_size", FontSize);
-        row.AddChild(nameLabel);
+        label.AddThemeFontSizeOverride("font_size", FontSize);
+        row.AddChild(label);
 
-        var background = new ColorRect
+        var bar = HealthBars.Create(BarSize, FillColor, BackgroundColor);
+        bar.Name = BarName;
+        bar.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        row.AddChild(bar);
+
+        return row;
+    }
+
+    /// <summary>
+    /// Shows the component's health on its row, whenever it changes. The default fills the
+    /// row's "Bar" and writes <c>LabelFormat</c> into its "Label".
+    /// </summary>
+    protected virtual void UpdateRow(Control row, HealthComponent component, string entityName)
+    {
+        if (!_entries.TryGetValue(component, out var entry))
         {
-            Color = BarEmptyColor,
-            CustomMinimumSize = new Vector2(BarWidth * 0.65f, BarHeight),
-        };
+            return;
+        }
 
-        var fillBar = new ColorRect
-        {
-            Color = BarFullColor,
-            Size = new Vector2(BarWidth * 0.65f, BarHeight),
-        };
-        background.AddChild(fillBar);
-        row.AddChild(background);
-
-        return (row, fillBar, nameLabel);
+        HealthBars.Show(entry.Bar, component.CurrentHealth, component.MaxHealth);
+        entry
+            .Label
+            ?.Text = LabelFormat
+                .Replace("{Name}", entityName)
+                .Replace("{Current}", component.CurrentHealth.ToString("F0"))
+                .Replace("{Max}", component.MaxHealth.ToString("F0"))
+                .Replace("{Fraction}", $"{component.HealthFraction * 100f:F0}%");
     }
 
     public void UnregisterComponent(HealthComponent component)
@@ -212,58 +242,10 @@ public partial class GroupedHealthManager : Control
         }
     }
 
-    private void OnComponentHealthChanged(HealthComponent component, float current, float max)
-    {
-        UpdateFill(component, current, max);
-        UpdateLabel(component, GetEntityName(component));
-    }
-
-    private void OnComponentMaxHealthChanged(HealthComponent component, float max)
-    {
-        UpdateFill(component, component.CurrentHealth, max);
-        UpdateLabel(component, GetEntityName(component));
-    }
-
-    private string GetEntityName(HealthComponent component)
-    {
-        if (_entries.TryGetValue(component, out var entry))
-        {
-            return entry.EntityName;
-        }
-
-        return component.GetParent()?.Name ?? "Entity";
-    }
-
-    private void UpdateFill(HealthComponent component, float current, float max)
-    {
-        if (!_entries.TryGetValue(component, out var entry))
-        {
-            return;
-        }
-
-        float fraction = max > 0f ? current / max : 0f;
-        entry.FillBar.Size = new Vector2(BarWidth * 0.65f * fraction, BarHeight);
-    }
-
-    private void UpdateLabel(HealthComponent component, string entityName)
-    {
-        if (!_entries.TryGetValue(component, out var entry))
-        {
-            return;
-        }
-
-        entry.NameLabel.Text = LabelFormat
-            .Replace("{Name}", entityName)
-            .Replace("{Current}", component.CurrentHealth.ToString("F0"))
-            .Replace("{Max}", component.MaxHealth.ToString("F0"))
-            .Replace("{Fraction}", $"{component.HealthFraction * 100f:F0}%");
-    }
-
     private sealed record BarEntry(
         Control Row,
-        ColorRect FillBar,
-        Label NameLabel,
-        string EntityName,
+        Range? Bar,
+        Label? Label,
         HealthMonitorConnection Connection,
         Callable TreeExitingCallable
     );

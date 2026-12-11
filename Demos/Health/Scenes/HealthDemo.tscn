@@ -96,6 +96,7 @@ layout_mode = 2
 custom_minimum_size = Vector2(64, 8)
 
 [node name="FloatingHealthBar2D" type="Node2D" parent="VBoxContainer/FloatingHealthBar2DWrapper" unique_id=1500706707]
+position = Vector2(32, 4)
 script = ExtResource("4_floating_bar")
 
 [node name="PlayerButtons" type="HBoxContainer" parent="VBoxContainer" unique_id=246741891]

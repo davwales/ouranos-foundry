@@ -7,33 +7,76 @@ using Ouranos.Foundry.Features.Health.Utils;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
 
+/// <summary>
+/// A row of hearts, each worth <c>HealthPointsPerHeart</c>. Assign the three textures for
+/// your own art; without them the hearts are squares in the three colours. Health is
+/// rounded up to the next half heart, so anything alive shows at least half a heart.
+/// Space the hearts with the container's <c>separation</c> theme constant, and override
+/// <see cref="CreateHeart"/> and <see cref="UpdateHeart"/> for anything else (animated
+/// hearts, a different look per row).
+/// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
 public partial class HeartsContainer : HBoxContainer
 {
-    private static readonly Color _defaultFullColor = new(0.9f, 0.1f, 0.1f, 1f);
-    private static readonly Color _defaultHalfColor = new(0.45f, 0.05f, 0.05f, 1f);
-    private static readonly Color _defaultEmptyColor = new(0.15f, 0.15f, 0.15f, 1f);
-    private static readonly Vector2 _heartSize = new(24, 24);
+    [Export]
+    public HealthComponent? Target { get; private set; }
 
     [Export]
     public float HealthPointsPerHeart { get; private set; } = 20f;
 
     [Export]
-    public HealthComponent? Target { get; private set; }
+    public Vector2 HeartSize { get; private set; } = new(24, 24);
 
-    public List<HeartVisualDefinition> HeartVisuals { get; set; } = [];
+    [ExportGroup("Textures")]
+    [Export]
+    public Texture2D? FullTexture { get; private set; }
+
+    /// <summary>Without one, a half heart shows <c>FullTexture</c>: whole hearts only.</summary>
+    [Export]
+    public Texture2D? HalfTexture { get; private set; }
+
+    [Export]
+    public Texture2D? EmptyTexture { get; private set; }
+
+    /// <summary>The colours of hearts without a texture.</summary>
+    [ExportGroup("Colors")]
+    [Export]
+    public Color FullColor { get; private set; } = new(0.9f, 0.1f, 0.1f);
+
+    [Export]
+    public Color HalfColor { get; private set; } = new(0.45f, 0.05f, 0.05f);
+
+    [Export]
+    public Color EmptyColor { get; private set; } = new(0.15f, 0.15f, 0.15f);
 
     private readonly HealthMonitorConnection _connection = new();
+    private readonly List<Control> _hearts = [];
+
+    // What a heart without a texture stretches and tints.
+    private Texture2D? _blank;
+
+    /// <summary>
+    /// The state of heart <paramref name="index"/> (0 is the first) at
+    /// <paramref name="health"/>, rounded up to the next half heart.
+    /// </summary>
+    public static HeartState GetHeartState(float health, float healthPerHeart, int index)
+    {
+        if (health <= 0f || healthPerHeart <= 0f)
+        {
+            return HeartState.Empty;
+        }
+
+        // The margin keeps 60 / 20 at three hearts when the division lands a hair above.
+        var halves = Mathf.CeilToInt(health / healthPerHeart * 2f - 0.0001f) - index * 2;
+        return halves >= 2 ? HeartState.Full
+            : halves == 1 ? HeartState.Half
+            : HeartState.Empty;
+    }
 
     public override void _Ready()
     {
-        if (Target is not null)
-        {
-            MonitorHealthComponent(Target);
-        }
-
-        CustomMinimumSize = new Vector2(0, 24);
+        MonitorHealthComponent(Target);
     }
 
     public override void _EnterTree()
@@ -45,6 +88,11 @@ public partial class HeartsContainer : HBoxContainer
         }
     }
 
+    public override void _ExitTree()
+    {
+        _connection.Disconnect();
+    }
+
     /// <summary>
     /// Shows <paramref name="healthNode"/> from now on (null: nothing). It becomes
     /// <c>Target</c>, so the monitor reconnects to it after leaving and re-entering the tree.
@@ -52,119 +100,75 @@ public partial class HeartsContainer : HBoxContainer
     public void MonitorHealthComponent(HealthComponent? healthNode)
     {
         Target = healthNode;
-        _connection.Monitor(healthNode, OnHealthChanged, null, OnMaxHealthChanged);
+        _connection.Monitor(healthNode, OnHealthChanged);
+    }
 
-        var component = _connection.Component;
-        if (component is null)
+    /// <summary>
+    /// Builds the control for one heart. The default is a <c>TextureRect</c> of
+    /// <c>HeartSize</c>.
+    /// </summary>
+    protected virtual Control CreateHeart(int index)
+    {
+        return new TextureRect
         {
-            ClearHearts();
+            CustomMinimumSize = HeartSize,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+    }
+
+    /// <summary>
+    /// Shows <paramref name="state"/> on a heart made by <see cref="CreateHeart"/>, whenever
+    /// health changes. The default sets the state's texture, or its colour without one.
+    /// </summary>
+    protected virtual void UpdateHeart(Control heart, int index, HeartState state)
+    {
+        if (heart is not TextureRect rect)
+        {
             return;
         }
 
-        RebuildHearts(component.CurrentHealth, component.MaxHealth);
-    }
+        var (texture, color) = state switch
+        {
+            HeartState.Full => (FullTexture, FullColor),
+            HeartState.Half => (HalfTexture ?? FullTexture, HalfColor),
+            _ => (EmptyTexture, EmptyColor),
+        };
 
-    public override void _ExitTree()
-    {
-        _connection.Disconnect();
+        rect.Texture = texture ?? (_blank ??= CreateBlank());
+        rect.SelfModulate = texture is null ? color : Colors.White;
     }
 
     private void OnHealthChanged(float current, float max)
     {
-        RebuildHearts(current, max);
-    }
+        var count = HealthPointsPerHeart > 0f ? Mathf.CeilToInt(max / HealthPointsPerHeart) : 0;
 
-    private void OnMaxHealthChanged(float max)
-    {
-        var component = _connection.Component;
-        if (component is null)
+        while (_hearts.Count > count)
         {
-            return;
+            var heart = _hearts[^1];
+            _hearts.RemoveAt(_hearts.Count - 1);
+            RemoveChild(heart);
+            heart.Free();
         }
 
-        RebuildHearts(component.CurrentHealth, max);
-    }
-
-    private void ClearHearts()
-    {
-        foreach (var child in GetChildren())
+        while (_hearts.Count < count)
         {
-            RemoveChild(child);
-            child.Free();
-        }
-    }
-
-    private void RebuildHearts(float current, float max)
-    {
-        ClearHearts();
-
-        if (HealthPointsPerHeart <= 0f)
-        {
-            return;
-        }
-
-        int totalHearts = Mathf.CeilToInt(max / HealthPointsPerHeart);
-        float heartFill = current / HealthPointsPerHeart;
-
-        for (int i = 0; i < totalHearts; i++)
-        {
-            HeartVisualDefinition? definition = i < HeartVisuals.Count ? HeartVisuals[i] : null;
-            var state = GetHeartState(heartFill, i);
-            var heart = CreateHeartControl(definition, state);
-            heart.CustomMinimumSize = _heartSize;
+            var heart = CreateHeart(_hearts.Count);
+            _hearts.Add(heart);
             AddChild(heart);
         }
+
+        for (var i = 0; i < count; i++)
+        {
+            UpdateHeart(_hearts[i], i, GetHeartState(current, HealthPointsPerHeart, i));
+        }
     }
 
-    private static HeartState GetHeartState(float heartFill, int index)
+    private static ImageTexture CreateBlank()
     {
-        if (heartFill >= index + 1)
-        {
-            return HeartState.Full;
-        }
-
-        if (heartFill >= index + 0.5f)
-        {
-            return HeartState.Half;
-        }
-
-        return HeartState.Empty;
-    }
-
-    private static Control CreateHeartControl(HeartVisualDefinition? definition, HeartState state)
-    {
-        Texture2D? texture = state switch
-        {
-            HeartState.Full => definition?.FullTexture,
-            HeartState.Half => definition?.HalfTexture,
-            HeartState.Empty => definition?.EmptyTexture,
-            _ => null,
-        };
-
-        if (texture is not null)
-        {
-            return new TextureRect
-            {
-                Texture = texture,
-                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            };
-        }
-
-        Color color = state switch
-        {
-            HeartState.Full => definition?.FullColor ?? _defaultFullColor,
-            HeartState.Half => definition?.HalfColor ?? _defaultHalfColor,
-            HeartState.Empty => definition?.EmptyColor ?? _defaultEmptyColor,
-            _ => _defaultEmptyColor,
-        };
-
-        return new ColorRect { Color = color };
-    }
-
-    private enum HeartState
-    {
-        Full,
-        Half,
-        Empty,
+        var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        image.Fill(Colors.White);
+        return ImageTexture.CreateFromImage(image);
     }
 }

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Features.Health.Nodes;
@@ -11,358 +10,192 @@ namespace Ouranos.Foundry.Tests.Features.Health;
 public class PlayerHealthBarTests
 {
     private static (Node root, HealthComponent component, PlayerHealthBar bar) CreateBar(
-        float baseMaxHealth = 100f,
-        float startingHealth = -1f,
         float catchUpDuration = 0.5f,
-        Vector2? barSize = null
+        float catchUpDelay = 0f,
+        float startingHealth = -1f,
+        PlayerHealthBar? bar = null
     )
     {
-        var root = new Node();
-        var component = new HealthComponent()
-            .With(HealthComponent.PropertyName.BaseMaxHealth, baseMaxHealth)
-            .With(HealthComponent.PropertyName.StartingHealth, startingHealth);
-        var bar = new PlayerHealthBar()
-            .With(PlayerHealthBar.PropertyName.CatchUpDuration, catchUpDuration)
-            .With(PlayerHealthBar.PropertyName.BarSize, barSize ?? new Vector2(300, 24));
-        root.AddChild(component);
-        root.AddChild(bar);
-        return (root, component, bar);
+        bar ??= new PlayerHealthBar();
+        bar.With(PlayerHealthBar.PropertyName.CatchUpDuration, catchUpDuration)
+            .With(PlayerHealthBar.PropertyName.CatchUpDelay, catchUpDelay);
+        return HealthUiTestScene.Create(bar, startingHealth: startingHealth);
     }
 
-    private static List<ColorRect> GetColorRectChildren(Node node)
+    private static (double main, double lag) Values(PlayerHealthBar bar)
     {
-        var result = new List<ColorRect>();
-        foreach (var child in node.GetChildren())
-        {
-            if (child is ColorRect cr)
-            {
-                result.Add(cr);
-            }
-        }
-
-        return result;
+        return (bar.Bar.ShouldNotBeNull().Value, bar.LagBar.ShouldNotBeNull().Value);
     }
 
     [TestCase]
-    public void MonitorHealthComponent_ShouldSetInitialFill()
+    public void Ready_WithNothingAssigned_BuildsBothBarsFromTheColors()
     {
-        // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 200f, startingHealth: 100f);
-        component._Ready();
-        bar._Ready();
-
-        // Act
-        bar.MonitorHealthComponent(component);
+        // Arrange / Act
+        var (root, _, bar) = CreateBar(startingHealth: 40f);
 
         // Assert
-        var bars = GetColorRectChildren(bar);
-        var mainBar = bars[2];
-        mainBar.Size.X.ShouldBe(0.5f * 300f, 0.01f);
+        Values(bar).ShouldBe((40d, 40d));
+        bar.Bar.ShouldNotBeNull().MaxValue.ShouldBe(100d);
+        bar.CustomMinimumSize.ShouldBe(bar.BarSize);
+        bar.Bar.GetThemeStylebox("fill")
+            .ShouldBeOfType<StyleBoxFlat>()
+            .BgColor.ShouldBe(bar.FillColor);
+        bar.LagBar.ShouldNotBeNull()
+            .GetThemeStylebox("fill")
+            .ShouldBeOfType<StyleBoxFlat>()
+            .BgColor.ShouldBe(bar.LagColor);
+        bar.IsProcessing().ShouldBeFalse();
 
         root.Free();
     }
 
     [TestCase]
-    public void HealthChanged_Damage_ShouldDropMainBarImmediately()
+    public void Ready_WithABarOfYourOwn_DrivesItAndBuildsNothing()
     {
         // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
+        var custom = new TextureProgressBar();
+        var bar = new PlayerHealthBar().With(PlayerHealthBar.PropertyName.Bar, custom);
+        bar.AddChild(custom);
+
+        // Act
+        var (root, component, _) = CreateBar(bar: bar);
+        component.Damage(25f);
+
+        // Assert
+        bar.GetChildCount().ShouldBe(1);
+        bar.LagBar.ShouldBeNull();
+        custom.MaxValue.ShouldBe(100d);
+        custom.Value.ShouldBe(75d);
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void Damage_DropsTheMainBarAtOnceAndTheLagBarOverTheCatchUpDuration()
+    {
+        // Arrange: a full bar empties in 0.5 s, so 0.1 s is 20 health.
+        var (root, component, bar) = CreateBar(catchUpDuration: 0.5f);
+
+        // Act
+        component.Damage(50f);
+        var onHit = Values(bar);
+        bar._Process(0.1);
+        var catchingUp = Values(bar);
+        bar._Process(1);
+
+        // Assert
+        onHit.ShouldBe((50d, 100d));
+        catchingUp.main.ShouldBe(50d);
+        catchingUp.lag.ShouldBe(80d, 0.001);
+        Values(bar).ShouldBe((50d, 50d));
+        bar.IsProcessing().ShouldBeFalse();
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void Damage_WithACatchUpDelay_HoldsTheLagBarFirst()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar(catchUpDuration: 0.5f, catchUpDelay: 0.3f);
+        component.Damage(50f);
+
+        // Act
+        bar._Process(0.2);
+        bar._Process(0.2);
+        var held = Values(bar).lag;
+        bar._Process(0.1);
+
+        // Assert
+        held.ShouldBe(100d);
+        Values(bar).lag.ShouldBe(80d, 0.001);
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void Damage_WithoutACatchUpDuration_MovesBothBarsAtOnce()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar(catchUpDuration: 0f);
 
         // Act
         component.Damage(50f);
 
         // Assert
-        var bars = GetColorRectChildren(bar);
-        var mainBar = bars[2];
-        mainBar.Size.X.ShouldBe(0.5f * 300f, 0.01f);
+        Values(bar).ShouldBe((50d, 50d));
+        bar.IsProcessing().ShouldBeFalse();
 
         root.Free();
     }
 
     [TestCase]
-    public void HealthChanged_Heal_ShouldJumpBothBarsToNewFill()
+    public void Heal_AboveTheLagBar_MovesBothBarsAtOnce()
     {
         // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 50f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
+        var (root, component, bar) = CreateBar();
+        component.Damage(50f);
+        bar._Process(0.2);
 
         // Act
         component.Heal(30f);
 
         // Assert
-        var bars = GetColorRectChildren(bar);
-        var lagBar = bars[1];
-        var mainBar = bars[2];
-
-        mainBar.Size.X.ShouldBe(0.8f * 300f, 0.01f);
-        lagBar.Size.X.ShouldBe(0.8f * 300f, 0.01f);
+        Values(bar).ShouldBe((80d, 80d));
 
         root.Free();
     }
 
     [TestCase]
-    public void HealthChanged_Damage_LagBarStaysAtOldPosition()
+    public void MaxHealthChanged_UpdatesTheRange()
     {
         // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
+        var (root, component, bar) = CreateBar();
 
         // Act
-        component.Damage(50f);
+        component.SetBaseMaxHealth(50f);
 
         // Assert
-        var bars = GetColorRectChildren(bar);
-        var lagBar = bars[1];
-        var mainBar = bars[2];
-
-        mainBar.Size.X.ShouldBe(0.5f * 300f, 0.01f);
-        lagBar.Size.X.ShouldBe(1.0f * 300f, 0.01f);
+        bar.Bar.ShouldNotBeNull().MaxValue.ShouldBe(50d);
+        bar.LagBar.ShouldNotBeNull().MaxValue.ShouldBe(50d);
+        Values(bar).main.ShouldBe(50d);
 
         root.Free();
     }
 
     [TestCase]
-    public void MaxHealthChanged_ShouldRecalculateFill()
+    public void MonitorHealthComponent_Null_EmptiesTheBarsAndStopsListening()
     {
         // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 80f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
-
-        // Act
-        component.SetBaseMaxHealth(200f, clampCurrent: false);
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        var mainBar = bars[2];
-        mainBar.Size.X.ShouldBe(0.4f * 300f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void MonitorHealthComponent_Null_ShouldZeroBothBars()
-    {
-        // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 80f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
+        var (root, component, bar) = CreateBar();
 
         // Act
         bar.MonitorHealthComponent(null);
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        var lagBar = bars[1];
-        var mainBar = bars[2];
-
-        mainBar.Size.X.ShouldBe(0f, 0.01f);
-        lagBar.Size.X.ShouldBe(0f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void ExitTree_ShouldUnsubscribe_NoErrorsOnSubsequentHealthChanged()
-    {
-        // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
-
-        // Act
-        bar._ExitTree();
-
-        // Assert
-        Should.NotThrow(() => component.Damage(10f));
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void Target_ExportAutoWire_ShouldMonitorInReady()
-    {
-        // Arrange
-        var root = new Node();
-        var component = new HealthComponent()
-            .With(HealthComponent.PropertyName.BaseMaxHealth, 100f)
-            .With(HealthComponent.PropertyName.StartingHealth, 75f);
-        var bar = new PlayerHealthBar().With(PlayerHealthBar.PropertyName.Target, component);
-        root.AddChild(component);
-        root.AddChild(bar);
-        component._Ready();
-
-        // Act
-        bar._Ready();
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        var mainBar = bars[2];
-        mainBar.Size.X.ShouldBe(0.75f * 300f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void CatchUpDuration_Zero_LagBarStaysOnDamage()
-    {
-        // Arrange
-        var (root, component, bar) = CreateBar(
-            baseMaxHealth: 100f,
-            startingHealth: 100f,
-            catchUpDuration: 0f
-        );
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
-
-        // Act
-        component.Damage(50f);
-
-        // Assert — when CatchUpDuration is 0, _Process short-circuits,
-        // so lag bar stays at old position (no catch-up runs)
-        var bars = GetColorRectChildren(bar);
-        var lagBar = bars[1];
-        var mainBar = bars[2];
-
-        mainBar.Size.X.ShouldBe(0.5f * 300f, 0.01f);
-        lagBar.Size.X.ShouldBe(1.0f * 300f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void HealthChanged_MultipleDamages_LagBarStaysAtHighest()
-    {
-        // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
-
-        // Act
-        component.Damage(30f);
-        component.Damage(30f);
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        var mainBar = bars[2];
-        mainBar.Size.X.ShouldBe(0.4f * 300f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void Ready_ShouldCreateBarsWithExportedColors()
-    {
-        // Arrange
-        var mainColor = new Color(0f, 1f, 0f, 1f);
-        var lagColor = new Color(0f, 0.5f, 0f, 1f);
-        var bgColor = new Color(0f, 0f, 0f, 1f);
-
-        var root = new Node();
-        var component = new HealthComponent()
-            .With(HealthComponent.PropertyName.BaseMaxHealth, 100f)
-            .With(HealthComponent.PropertyName.StartingHealth, 100f);
-        var bar = new PlayerHealthBar()
-            .With(PlayerHealthBar.PropertyName.MainBarColor, mainColor)
-            .With(PlayerHealthBar.PropertyName.LagBarColor, lagColor)
-            .With(PlayerHealthBar.PropertyName.BackgroundColor, bgColor);
-        root.AddChild(component);
-        root.AddChild(bar);
-        component._Ready();
-
-        // Act
-        bar._Ready();
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        bars[0].Color.ShouldBe(bgColor);
-        bars[1].Color.ShouldBe(lagColor);
-        bars[2].Color.ShouldBe(mainColor);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void MonitorHealthComponent_ZeroMaxHealth_ShouldSetFillToZero()
-    {
-        // Arrange
-        var root = new Node();
-        var component = new HealthComponent()
-            .With(HealthComponent.PropertyName.BaseMaxHealth, 0f)
-            .With(HealthComponent.PropertyName.StartingHealth, 0f);
-        component.MaxHealthProvider = () => 0f;
-
-        var bar = new PlayerHealthBar();
-        root.AddChild(component);
-        root.AddChild(bar);
-        component._Ready();
-        bar._Ready();
-
-        // Act
-        bar.MonitorHealthComponent(component);
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        var mainBar = bars[2];
-        mainBar.Size.X.ShouldBe(0f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void HealthChanged_DamageThenHeal_LagBarSyncsOnHeal()
-    {
-        // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
-        component._Ready();
-        bar._Ready();
-        bar.MonitorHealthComponent(component);
-
-        // Act
-        component.Damage(60f);
-        component.Heal(30f);
-
-        // Assert
-        var bars = GetColorRectChildren(bar);
-        var lagBar = bars[1];
-        var mainBar = bars[2];
-
-        mainBar.Size.X.ShouldBe(0.7f * 300f, 0.01f);
-        lagBar.Size.X.ShouldBe(0.7f * 300f, 0.01f);
-
-        root.Free();
-    }
-
-    [TestCase]
-    public void EnterTree_AfterLeavingTheTree_KeepsUpdating()
-    {
-        // Arrange
-        var (root, component, bar) = CreateBar(baseMaxHealth: 100f, startingHealth: 100f);
-        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
-        bar.MonitorHealthComponent(component);
-
-        // Act
-        root.RemoveChild(bar);
         component.Damage(20f);
-        root.AddChild(bar);
-        var afterReturning = GetColorRectChildren(bar)[2].Size.X;
-        component.Damage(30f);
 
         // Assert
-        afterReturning.ShouldBe(0.8f * 300f, 0.01f);
-        GetColorRectChildren(bar)[2].Size.X.ShouldBe(0.5f * 300f, 0.01f);
+        Values(bar).ShouldBe((0d, 0d));
+        bar.IsProcessing().ShouldBeFalse();
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void EnterTree_AfterLeavingTheTree_ShowsTheCurrentHealthWithoutLag()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar();
+        root.RemoveChild(bar);
+        component.Damage(40f);
+
+        // Act
+        root.AddChild(bar);
+        var onReturn = Values(bar);
+        component.Damage(10f);
+
+        // Assert
+        onReturn.ShouldBe((60d, 60d));
+        Values(bar).ShouldBe((50d, 60d));
 
         root.Free();
     }

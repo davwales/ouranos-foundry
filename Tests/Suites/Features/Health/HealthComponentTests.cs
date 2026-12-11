@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using GdUnit4;
 using Godot;
+using Ouranos.Foundry.Core.Nodes;
 using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Features.Health.Nodes;
 using Shouldly;
@@ -1416,5 +1417,81 @@ public class HealthComponentTests
         component.HealthDepleted += () => signals.Add("depleted");
         component.HealthRestored += () => signals.Add("restored");
         return signals;
+    }
+
+    // ---- Max health from a stat block ----
+
+    private static (Node root, StatBlock stats, HealthComponent component) CreateWithStats(
+        string maxHealthStat = "max_health"
+    )
+    {
+        var root = new Node();
+        var stats = new StatBlock().With(
+            StatBlock.PropertyName.Stats,
+            new Godot.Collections.Array<StatDefinition>
+            {
+                new() { Id = "max_health", BaseValue = 250f },
+            }
+        );
+        var component = new HealthComponent()
+            .With(HealthComponent.PropertyName.Stats, stats)
+            .With(HealthComponent.PropertyName.MaxHealthStat, maxHealthStat);
+
+        // The component first: it must not depend on the block being ready before it.
+        root.AddChild(component);
+        root.AddChild(stats);
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        return (root, stats, component);
+    }
+
+    [TestCase]
+    public void Ready_WithStats_SpawnsAtFullStatDerivedHealth()
+    {
+        // Arrange / Act
+        var (root, _, component) = CreateWithStats();
+
+        // Assert
+        component.MaxHealth.ShouldBe(250f);
+        component.CurrentHealth.ShouldBe(250f);
+
+        root.Free();
+    }
+
+    [TestCase]
+    public async System.Threading.Tasks.Task StatChanged_WithStats_UpdatesMaxHealthAndClampsCurrentAtTheEndOfTheFrame()
+    {
+        // Arrange
+        var (root, stats, component) = CreateWithStats();
+        var maxes = new List<float>();
+        component.MaxHealthChanged += maxes.Add;
+
+        // Act
+        stats.SetBaseValue("max_health", 300f);
+        var afterRaise = component.CurrentHealth;
+        stats.SetBaseValue("max_health", 100f);
+        stats.SetBaseValue("max_health", 200f);
+        var sameFrame = component.CurrentHealth;
+        await TestWait.Until(() => component.CurrentHealth < 250f);
+
+        // Assert: only where the stat ended up counts, not the dip on the way.
+        maxes[..3].ShouldBe([300f, 100f, 200f]);
+        afterRaise.ShouldBe(250f);
+        sameFrame.ShouldBe(250f);
+        component.CurrentHealth.ShouldBe(200f);
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void Ready_WhenStatsLacksTheStat_FallsBackToBaseMaxHealth()
+    {
+        // Arrange / Act
+        var (root, _, component) = CreateWithStats(maxHealthStat: "vitality");
+
+        // Assert
+        component.MaxHealth.ShouldBe(100f);
+        component.CurrentHealth.ShouldBe(100f);
+
+        root.Free();
     }
 }

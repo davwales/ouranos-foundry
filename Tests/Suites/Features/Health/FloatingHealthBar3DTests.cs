@@ -1,3 +1,4 @@
+using System.Linq;
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Features.Health.Nodes;
@@ -9,88 +10,140 @@ namespace Ouranos.Foundry.Tests.Features.Health;
 [RequireGodotRuntime]
 public class FloatingHealthBar3DTests
 {
-    private static (Node3D entity, HealthComponent component, FloatingHealthBar3D bar) CreateBar()
+    private static (Node root, HealthComponent component, FloatingHealthBar3D bar) CreateBar(
+        float displayDuration = 2f
+    )
     {
-        var entity = new Node3D();
-        var component = new HealthComponent();
         var bar = new FloatingHealthBar3D().With(
-            FloatingHealthBar3D.PropertyName.Target,
-            component
+            FloatingHealthBar3D.PropertyName.DisplayDuration,
+            displayDuration
         );
-        entity.AddChild(component);
-        entity.AddChild(bar);
-        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(entity);
-        return (entity, component, bar);
+        return HealthUiTestScene.Create(bar);
     }
 
-    private static float FillWidth(FloatingHealthBar3D bar)
+    // The background quad, then the fill quad.
+    private static (MeshInstance3D background, MeshInstance3D fill) Quads(FloatingHealthBar3D bar)
     {
-        return bar.GetChild<SubViewport>(0).GetChild<ColorRect>(1).Size.X;
+        var quads = bar.GetChildren().OfType<MeshInstance3D>().ToList();
+        quads.Count.ShouldBe(2);
+        return (quads[0], quads[1]);
+    }
+
+    private static float Alpha(MeshInstance3D quad)
+    {
+        return quad.MaterialOverride.ShouldBeOfType<StandardMaterial3D>().AlbedoColor.A;
     }
 
     [TestCase]
-    public void Ready_StartsHiddenAndFull()
+    public void Ready_BuildsTwoQuadsAndNoViewport_AndStartsHiddenAndFull()
     {
-        // Arrange & Act
-        var (entity, _, bar) = CreateBar();
+        // Arrange / Act
+        var (root, _, bar) = CreateBar();
 
-        // Assert
+        // Assert: 64 x 8 pixels at 0.01 m each.
+        var (background, fill) = Quads(bar);
+        bar.GetChildren().OfType<SubViewport>().ShouldBeEmpty();
+        background.Mesh.ShouldBeOfType<QuadMesh>().Size.ShouldBe(new Vector2(0.64f, 0.08f));
+        fill.Mesh.ShouldBeOfType<QuadMesh>().Size.ShouldBe(new Vector2(0.64f, 0.08f));
+        bar.Fill.ShouldBe(1f);
         bar.Visible.ShouldBeFalse();
-        FillWidth(bar).ShouldBe(bar.BarSize.X, 0.01f);
+        bar.IsProcessing().ShouldBeFalse();
 
-        entity.Free();
+        root.Free();
     }
 
     [TestCase]
-    public void HealthDecreased_ShowsTheBarAtTheNewFill()
+    public void Damage_ShrinksTheFillTowardsTheLeftEdgeAndShowsTheBar()
     {
         // Arrange
-        var (entity, component, bar) = CreateBar();
+        var (root, component, bar) = CreateBar();
 
         // Act
-        component.Damage(25f);
+        component.Damage(75f);
+
+        // Assert: a quarter left, its centre a quarter-width's half from the left edge.
+        var mesh = Quads(bar).fill.Mesh.ShouldBeOfType<QuadMesh>();
+        bar.Fill.ShouldBe(0.25f);
+        mesh.Size.X.ShouldBe(0.16f, 0.0001f);
+        mesh.CenterOffset.X.ShouldBe(-0.24f, 0.0001f);
+        bar.Visible.ShouldBeTrue();
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void Process_AfterTheDisplayTime_FadesBothQuadsAndHides()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar(displayDuration: 2f);
+        var (background, fill) = Quads(bar);
+        component.Damage(10f);
+
+        // Act
+        bar._Process(2.25);
+        var fading = (Alpha(background), Alpha(fill));
+        bar._Process(0.3);
 
         // Assert
-        bar.Visible.ShouldBeTrue();
-        FillWidth(bar).ShouldBe(bar.BarSize.X * 0.75f, 0.01f);
+        fading.Item1.ShouldBe(0.5f, 0.001f);
+        fading.Item2.ShouldBe(0.5f, 0.001f);
+        bar.Visible.ShouldBeFalse();
+        bar.IsProcessing().ShouldBeFalse();
 
-        entity.Free();
+        root.Free();
+    }
+
+    [TestCase]
+    public void Kill_HidesTheFillQuad()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar();
+
+        // Act
+        component.Kill();
+
+        // Assert
+        Quads(bar).fill.Visible.ShouldBeFalse();
+        bar.Fill.ShouldBe(0f);
+
+        root.Free();
     }
 
     [TestCase]
     public void MonitorHealthComponent_Null_HidesTheBarAndStopsUpdating()
     {
         // Arrange
-        var (entity, component, bar) = CreateBar();
-        component.Damage(25f);
+        var (root, component, bar) = CreateBar();
+        component.Damage(10f);
 
         // Act
         bar.MonitorHealthComponent(null);
-        component.Damage(25f);
+        component.Damage(10f);
 
         // Assert
         bar.Visible.ShouldBeFalse();
-        FillWidth(bar).ShouldBe(bar.BarSize.X * 0.75f, 0.01f);
+        bar.Fill.ShouldBe(0f);
 
-        entity.Free();
+        root.Free();
     }
 
     [TestCase]
     public void EnterTree_AfterLeavingTheTree_KeepsUpdating()
     {
         // Arrange
-        var (entity, component, bar) = CreateBar();
-        var parent = entity.GetParent();
+        var (root, component, bar) = CreateBar();
+        root.RemoveChild(bar);
+        component.Damage(40f);
 
         // Act
-        parent.RemoveChild(entity);
-        parent.AddChild(entity);
-        component.Damage(50f);
+        root.AddChild(bar);
+        var onReturn = bar.Fill;
+        component.Damage(10f);
 
         // Assert
-        bar.Visible.ShouldBeTrue();
-        FillWidth(bar).ShouldBe(bar.BarSize.X * 0.5f, 0.01f);
+        onReturn.ShouldBe(0.6f);
+        bar.Fill.ShouldBe(0.5f);
 
-        entity.Free();
+        root.Free();
     }
 }

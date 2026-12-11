@@ -5,45 +5,60 @@ using Ouranos.Foundry.Features.Health.Utils;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
 
+/// <summary>
+/// An over-head health bar that appears when its target is hurt and fades out again.
+/// <para>
+/// With nothing assigned it builds a flat bar from the colours below, centred on this
+/// node. For your own look, add any <c>Range</c> (a themed <c>ProgressBar</c>, a
+/// <c>TextureProgressBar</c>) as a child and assign it to <c>Bar</c>.
+/// </para>
+/// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
 public partial class FloatingHealthBar2D : Node2D
 {
     [Export]
+    public HealthComponent? Target { get; private set; }
+
+    /// <summary>Your own bar. Null: one is built from the colours.</summary>
+    [Export]
+    public Range? Bar { get; private set; }
+
+    /// <summary>
+    /// How long the bar stays after a hit before it fades. 0: no fading; it shows whenever
+    /// health is below the maximum.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,10,0.01,or_greater,suffix:s")]
     public float DisplayDuration { get; private set; } = 2.0f;
 
+    [Export(PropertyHint.Range, "0,5,0.01,or_greater,suffix:s")]
+    public float FadeDuration { get; private set; } = 0.5f;
+
+    /// <summary>The look of the built-in bar. Unused with a <c>Bar</c> of your own.</summary>
+    [ExportGroup("Built-in Bar")]
     [Export]
     public Vector2 BarSize { get; private set; } = new(64, 8);
 
     [Export]
-    public Color FullColor { get; private set; } = Colors.Red;
+    public Color FillColor { get; private set; } = Colors.Red;
 
     [Export]
-    public Color EmptyColor { get; private set; } = new(0.2f, 0.2f, 0.2f, 1f);
+    public Color BackgroundColor { get; private set; } = new(0.2f, 0.2f, 0.2f);
 
-    [Export]
-    public HealthComponent? Target { get; private set; }
-
-    private Tween? _fadeTween;
-    private ColorRect? _background;
-    private ColorRect? _fillBar;
-    private double _lastDamageTime;
     private readonly HealthMonitorConnection _connection = new();
+    private readonly RevealTimer _reveal = new();
 
     public override void _Ready()
     {
-        _background = new ColorRect { Color = EmptyColor, Size = BarSize };
-        AddChild(_background);
-
-        _fillBar = new ColorRect { Color = FullColor, Size = BarSize };
-        AddChild(_fillBar);
-
-        Visible = false;
-
-        if (Target is not null)
+        if (Bar is null)
         {
-            MonitorHealthComponent(Target);
+            Bar = HealthBars.Create(BarSize, FillColor, BackgroundColor);
+            Bar.Position = -BarSize / 2f;
+            AddChild(Bar);
         }
+
+        SetProcess(false);
+        MonitorHealthComponent(Target);
     }
 
     public override void _EnterTree()
@@ -55,6 +70,11 @@ public partial class FloatingHealthBar2D : Node2D
         }
     }
 
+    public override void _ExitTree()
+    {
+        _connection.Disconnect();
+    }
+
     /// <summary>
     /// Shows <paramref name="healthNode"/> from now on (null: nothing). It becomes
     /// <c>Target</c>, so the monitor reconnects to it after leaving and re-entering the tree.
@@ -62,86 +82,43 @@ public partial class FloatingHealthBar2D : Node2D
     public void MonitorHealthComponent(HealthComponent? healthNode)
     {
         Target = healthNode;
-        _connection.Monitor(healthNode, OnHealthChanged, OnHealthDecreased, OnMaxHealthChanged);
-
-        var component = _connection.Component;
-        if (component is null)
-        {
-            Visible = false;
-            _fadeTween?.Kill();
-            _fadeTween = null;
-            return;
-        }
-
-        UpdateFill(component.CurrentHealth, component.MaxHealth);
+        Reveal(0f);
+        _connection.Monitor(healthNode, OnHealthChanged, OnHealthDecreased);
     }
 
     public override void _Process(double delta)
     {
-        if (!Visible || _fadeTween is not null)
-        {
-            return;
-        }
-
-        double currentTime = Time.GetTicksMsec() / 1000.0;
-        if (currentTime - _lastDamageTime > DisplayDuration)
-        {
-            StartFade();
-        }
-    }
-
-    public override void _ExitTree()
-    {
-        _fadeTween?.Kill();
-        _fadeTween = null;
-
-        _connection.Disconnect();
+        Reveal(_reveal.Advance(delta));
     }
 
     private void OnHealthChanged(float current, float max)
     {
-        UpdateFill(current, max);
+        HealthBars.Show(Bar, current, max);
+        if (DisplayDuration <= 0f)
+        {
+            Reveal(current < max ? 1f : 0f);
+        }
     }
 
     private void OnHealthDecreased(float amount, float current)
     {
-        Modulate = Colors.White;
-        Visible = true;
-        UpdateFill(current, _connection.Component?.MaxHealth ?? 0f);
-        _lastDamageTime = Time.GetTicksMsec() / 1000.0;
-
-        _fadeTween?.Kill();
-        _fadeTween = null;
+        if (DisplayDuration > 0f)
+        {
+            _reveal.Start(DisplayDuration, FadeDuration);
+            Reveal(1f);
+        }
     }
 
-    private void OnMaxHealthChanged(float max)
+    // Shown at this opacity; 0 hides the bar. Processes only while a fade is on its way.
+    private void Reveal(float alpha)
     {
-        var component = _connection.Component;
-        if (component is null)
+        Visible = alpha > 0f;
+        Modulate = Modulate with { A = Visible ? alpha : 1f };
+        if (!Visible)
         {
-            return;
+            _reveal.Stop();
         }
 
-        UpdateFill(component.CurrentHealth, max);
-    }
-
-    private void UpdateFill(float current, float max)
-    {
-        float fill = max > 0f ? current / max : 0f;
-        _fillBar?.Size = new Vector2(BarSize.X * fill, BarSize.Y);
-    }
-
-    private void StartFade()
-    {
-        _fadeTween = CreateTween();
-        _fadeTween.TweenProperty(this, "modulate:a", 0f, 0.5f);
-        _fadeTween.Finished += OnFadeTweenFinished;
-    }
-
-    private void OnFadeTweenFinished()
-    {
-        Visible = false;
-        Modulate = Colors.White;
-        _fadeTween = null;
+        SetProcess(_reveal.IsRunning);
     }
 }

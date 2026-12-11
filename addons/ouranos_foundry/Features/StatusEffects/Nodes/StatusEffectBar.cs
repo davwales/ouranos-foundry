@@ -23,11 +23,12 @@ public partial class StatusEffectBar : HBoxContainer
     [Export]
     public Vector2 IconSize { get; private set; } = new(32, 32);
 
-    private readonly Dictionary<StatusEffectInstance, Control> _entries = [];
+    private readonly Dictionary<StatusEffectInstance, Entry> _entries = [];
     private StatusEffectComponent? _component;
 
     public override void _Ready()
     {
+        SetProcess(false);
         if (Target is not null)
         {
             MonitorStatusEffectComponent(Target);
@@ -39,10 +40,11 @@ public partial class StatusEffectBar : HBoxContainer
         // The entries are leaving the tree with us, so they can't be removed now.
         foreach (var entry in _entries.Values)
         {
-            entry.QueueFree();
+            entry.Control.QueueFree();
         }
 
         _entries.Clear();
+        SetProcess(false);
         Unsubscribe();
     }
 
@@ -59,7 +61,7 @@ public partial class StatusEffectBar : HBoxContainer
     {
         foreach (var (effect, entry) in _entries)
         {
-            UpdateEntry(entry, effect);
+            UpdateEntry(entry.Control, effect);
         }
     }
 
@@ -141,14 +143,23 @@ public partial class StatusEffectBar : HBoxContainer
     }
 
     /// <summary>
-    /// Refreshes an entry every frame. The default writes the stack count and remaining
-    /// time into the entry's "Label" child.
+    /// Refreshes an entry every frame while it is shown. The default writes the stack
+    /// count and remaining time into the entry's "Label" child, when they have changed.
     /// </summary>
     protected virtual void UpdateEntry(Control entry, StatusEffectInstance effect)
     {
-        if (entry.GetNodeOrNull<Label>("Label") is { } label)
+        if (!_entries.TryGetValue(effect, out var shown) || shown.Label is null)
         {
-            label.Text = FormatLabel(effect);
+            return;
+        }
+
+        // What FormatLabel shows: skip the string and the label update until it differs.
+        var tenths = Math.Round(effect.RemainingTime * 10, MidpointRounding.AwayFromZero);
+        var state = (effect.Stacks, tenths);
+        if (state != shown.LabelState)
+        {
+            shown.LabelState = state;
+            shown.Label.Text = FormatLabel(effect);
         }
     }
 
@@ -194,17 +205,19 @@ public partial class StatusEffectBar : HBoxContainer
         }
 
         var entry = CreateEntry(effect);
-        _entries[effect] = entry;
+        _entries[effect] = new Entry(entry, entry.GetNodeOrNull<Label>("Label"));
         AddChild(entry);
         UpdateEntry(entry, effect);
+        SetProcess(true);
     }
 
     private void OnEffectRemoved(StatusEffectInstance effect, StatusEffectRemovalReason reason)
     {
         if (_entries.Remove(effect, out var entry))
         {
-            RemoveChild(entry);
-            entry.Free();
+            RemoveChild(entry.Control);
+            entry.Control.Free();
+            SetProcess(_entries.Count > 0);
         }
     }
 
@@ -223,10 +236,20 @@ public partial class StatusEffectBar : HBoxContainer
     {
         foreach (var entry in _entries.Values)
         {
-            RemoveChild(entry);
-            entry.Free();
+            RemoveChild(entry.Control);
+            entry.Control.Free();
         }
 
         _entries.Clear();
+        SetProcess(false);
+    }
+
+    private sealed class Entry(Control control, Label? label)
+    {
+        public Control Control { get; } = control;
+
+        public Label? Label { get; } = label;
+
+        public (int Stacks, double Tenths) LabelState { get; set; } = (0, double.NaN);
     }
 }

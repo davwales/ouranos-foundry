@@ -19,8 +19,7 @@ public class GroupedHealthManagerTests
         float startingHealth1 = -1f,
         float baseMaxHealth2 = 100f,
         float startingHealth2 = -1f,
-        string labelFormat = "{Name}",
-        float barWidth = 200f
+        string labelFormat = "{Name}"
     )
     {
         var root = new Node { Name = "TestRoot" };
@@ -39,9 +38,10 @@ public class GroupedHealthManagerTests
             .With(HealthComponent.PropertyName.StartingHealth, startingHealth2);
         parent2.AddChild(component2);
 
-        var manager = new GroupedHealthManager()
-            .With(GroupedHealthManager.PropertyName.LabelFormat, labelFormat)
-            .With(GroupedHealthManager.PropertyName.BarWidth, barWidth);
+        var manager = new GroupedHealthManager().With(
+            GroupedHealthManager.PropertyName.LabelFormat,
+            labelFormat
+        );
 
         root.AddChild(parent1);
         root.AddChild(parent2);
@@ -126,10 +126,8 @@ public class GroupedHealthManagerTests
         // Assert
         var container = GetContainer(manager);
         container.ShouldNotBeNull();
-        var row = (HBoxContainer)container.GetChild(0);
-        var background = (ColorRect)row.GetChild(1);
-        var fill = (ColorRect)background.GetChild(0);
-        fill.Size.X.ShouldBe(200f * 0.65f * 0.5f, 0.01f);
+        var bar = container.GetChild(0).GetNode<ProgressBar>("Bar");
+        bar.Ratio.ShouldBe(0.5d);
 
         root.Free();
     }
@@ -152,10 +150,8 @@ public class GroupedHealthManagerTests
         // Assert
         var container = GetContainer(manager);
         container.ShouldNotBeNull();
-        var row = (HBoxContainer)container.GetChild(0);
-        var background = (ColorRect)row.GetChild(1);
-        var fill = (ColorRect)background.GetChild(0);
-        fill.Size.X.ShouldBe(200f * 0.65f * 0.25f, 0.01f);
+        var bar = container.GetChild(0).GetNode<ProgressBar>("Bar");
+        bar.Ratio.ShouldBe(0.25d);
 
         root.Free();
     }
@@ -451,9 +447,7 @@ public class GroupedHealthManagerTests
             .With(HealthComponent.PropertyName.BaseMaxHealth, 0f)
             .With(HealthComponent.PropertyName.StartingHealth, 0f);
         parent.AddChild(component);
-        var manager = new GroupedHealthManager()
-            .With(GroupedHealthManager.PropertyName.LabelFormat, "{Name}")
-            .With(GroupedHealthManager.PropertyName.BarWidth, 200f);
+        var manager = new GroupedHealthManager();
         root.AddChild(parent);
         root.AddChild(manager);
         component._Ready();
@@ -465,10 +459,8 @@ public class GroupedHealthManagerTests
         // Assert
         var container = GetContainer(manager);
         container.ShouldNotBeNull();
-        var row = (HBoxContainer)container.GetChild(0);
-        var background = (ColorRect)row.GetChild(1);
-        var fill = (ColorRect)background.GetChild(0);
-        fill.Size.X.ShouldBe(0f, 0.01f);
+        var bar = container.GetChild(0).GetNode<ProgressBar>("Bar");
+        bar.Value.ShouldBe(0d);
 
         root.Free();
     }

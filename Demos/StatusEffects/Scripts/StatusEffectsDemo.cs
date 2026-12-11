@@ -57,6 +57,10 @@ public partial class StatusEffectsDemo : Control
 
         AddButton(ActionButtons, "Attack", Attack);
         AddButton(ActionButtons, "Cleanse", StatusEffects.ClearEffects);
+        AddButton(ActionButtons, "Cure one poison stack", () =>
+            StatusEffects.AddStacks("poison", -1)
+        );
+        AddButton(ActionButtons, "Extend all by 3 s", ExtendAll);
 
         // Open the console with ` (backtick).
         DebugCommands.Register(
@@ -123,6 +127,14 @@ public partial class StatusEffectsDemo : Control
         var enraged = StatusEffects?.HasEffect("rage") ?? false;
         var damage = enraged ? AttackDamage * 2 : AttackDamage;
         Log($"You attack the training dummy for {damage}{(enraged ? " (enraged!)" : "")}.");
+    }
+
+    private void ExtendAll()
+    {
+        foreach (var effect in StatusEffects?.GetActiveEffects() ?? [])
+        {
+            StatusEffects?.ExtendDuration(effect.Id, 3);
+        }
     }
 
     private void OnEffectApplied(StatusEffectInstance effect)

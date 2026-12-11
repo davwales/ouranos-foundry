@@ -94,7 +94,9 @@ public partial class PersistenceDemo : Node2D
 
     private void SaveGame()
     {
-        _saves?.Save(
+        // The world can be large, so it is encoded and written off the main thread. The
+        // Saved and SaveFailed handlers report the result.
+        _ = _saves?.SaveAsync(
             Slot,
             new()
             {

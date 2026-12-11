@@ -642,4 +642,245 @@ public class StatusEffectComponentTests
 
         component.Free();
     }
+
+    [TestCase]
+    public void Processing_FollowsWhetherThereAreEffectsAndTheUpdateMode()
+    {
+        // Arrange
+        var (component, _) = CreateComponent(UpdateMode.Physics);
+        component._Ready();
+        var idle = (component.IsProcessing(), component.IsPhysicsProcessing());
+
+        // Act
+        component.ApplyEffect(MakeEffect());
+        var active = (component.IsProcessing(), component.IsPhysicsProcessing());
+        component.RemoveEffect("rage");
+
+        // Assert
+        idle.ShouldBe((false, false));
+        active.ShouldBe((false, true));
+        component.IsPhysicsProcessing().ShouldBeFalse();
+
+        component.Free();
+    }
+
+    // ---- Runtime control ----
+
+    [TestCase]
+    public void ApplyEffect_WithDurationAndStacks_UsesThemInsteadOfTheDefinition()
+    {
+        // Arrange
+        var (component, _) = CreateComponent();
+        var definition = MakeEffect(
+            duration: 10f,
+            stacking: StatusEffectStacking.StackIntensity,
+            maxStacks: 5
+        );
+
+        // Act
+        var effect = component.ApplyEffect(definition, duration: 3, stacks: 2)!;
+        var first = (effect.Stacks, effect.Duration, effect.RemainingTime);
+        component.ApplyEffect(definition, stacks: 9);
+
+        // Assert
+        first.ShouldBe((2, 3d, 3d));
+        effect.Stacks.ShouldBe(5);
+        effect.RemainingTime.ShouldBe(10d);
+
+        component.Free();
+    }
+
+    [TestCase]
+    public void AddStacks_WithANegativeAmount_ConsumesStacksAndThenTheEffect()
+    {
+        // Arrange
+        var (component, log) = CreateComponent();
+        component.ApplyEffect(MakeEffect("shield"), stacks: 2);
+        component.Advance(4);
+        log.Clear();
+
+        // Act
+        var first = component.AddStacks("shield", -1);
+        var remaining = component.GetEffect("shield")?.RemainingTime;
+        var second = component.AddStacks("shield", -1);
+        var third = component.AddStacks("shield", -1);
+
+        // Assert
+        first.ShouldBeTrue();
+        remaining.ShouldBe(6d);
+        second.ShouldBeTrue();
+        third.ShouldBeFalse();
+        log.ShouldBe(["Refreshed(shield)", "Removed(shield,Removed)"]);
+
+        component.Free();
+    }
+
+    [TestCase]
+    public void SetStacks_AboveMaxStacks_IsCapped()
+    {
+        // Arrange
+        var (component, log) = CreateComponent();
+        var effect = component.ApplyEffect(MakeEffect(maxStacks: 3))!;
+        log.Clear();
+
+        // Act
+        component.SetStacks("rage", 10);
+        component.SetStacks("rage", 3);
+
+        // Assert
+        effect.Stacks.ShouldBe(3);
+        log.ShouldBe(["Refreshed(rage)"]);
+
+        component.Free();
+    }
+
+    [TestCase]
+    public void ExtendDuration_AddsToTheTimeLeftAndExpiresWhenNothingIsLeft()
+    {
+        // Arrange
+        var (component, log) = CreateComponent();
+        var effect = component.ApplyEffect(MakeEffect(duration: 10f))!;
+        component.Advance(4);
+        log.Clear();
+
+        // Act
+        component.ExtendDuration("rage", 3);
+        var extended = (effect.RemainingTime, effect.Duration);
+        component.ExtendDuration("rage", -20);
+
+        // Assert
+        extended.ShouldBe((9d, 13d));
+        effect.IsActive.ShouldBeFalse();
+        log.ShouldBe(["Refreshed(rage)", "Removed(rage,Expired)"]);
+
+        component.Free();
+    }
+
+    [TestCase]
+    public void SetRemainingTime_SetsTheTimeLeft()
+    {
+        // Arrange
+        var (component, _) = CreateComponent();
+        var effect = component.ApplyEffect(MakeEffect(duration: 10f))!;
+
+        // Act
+        var shortened = component.SetRemainingTime("rage", 2);
+        var afterShorten = (effect.RemainingTime, effect.Duration);
+        component.SetRemainingTime("rage", 30);
+
+        // Assert
+        shortened.ShouldBeTrue();
+        afterShorten.ShouldBe((2d, 10d));
+        (effect.RemainingTime, effect.Duration).ShouldBe((30d, 30d));
+
+        component.Free();
+    }
+
+    [TestCase]
+    public void DurationControl_WhenTheEffectIsNotTimedOrNotActive_ReturnsFalse()
+    {
+        // Arrange
+        var (component, _) = CreateComponent();
+        component.ApplyEffect(MakeEffect("aura", StatusEffectDurationType.Infinite));
+
+        // Act / Assert
+        component.ExtendDuration("aura", 3).ShouldBeFalse();
+        component.SetRemainingTime("aura", 3).ShouldBeFalse();
+        component.SetRemainingTime("missing", 3).ShouldBeFalse();
+        component.SetStacks("missing", 2).ShouldBeFalse();
+
+        component.Free();
+    }
+
+    // ---- Saving ----
+
+    private static StatusEffectDefinition SaveDefinition(StatusEffectDefinition definition)
+    {
+        var path = $"user://status_effect_tests_{definition.Id}.tres";
+        ResourceSaver.Save(definition, path).ShouldBe(Error.Ok);
+        return ResourceLoader.Load<StatusEffectDefinition>(path);
+    }
+
+    // What a SaveManager does to the data between Save and Load.
+    private static Godot.Collections.Dictionary<string, Variant> ThroughJson(
+        Godot.Collections.Dictionary<string, Variant> data
+    )
+    {
+        var text = Json.Stringify(Json.FromNative(data));
+        return Json.ToNative(Json.ParseString(text)).AsGodotDictionary<string, Variant>();
+    }
+
+    [TestCase]
+    public void Load_AfterSave_RestoresStacksTimeAndTickPhase()
+    {
+        // Arrange
+        var poison = SaveDefinition(
+            MakeEffect(
+                "poison",
+                duration: 10f,
+                tickInterval: 2f,
+                stacking: StatusEffectStacking.StackIntensity
+            )
+        );
+        var (original, _) = CreateComponent();
+        original.ApplyEffect(poison, stacks: 3);
+        original.Advance(3);
+        var data = ThroughJson(original.Save());
+        var (restored, log) = CreateComponent();
+        restored.ApplyEffect(MakeEffect("rage"));
+        log.Clear();
+
+        // Act
+        restored.Load(data);
+        var effect = restored.GetEffect("poison").ShouldNotBeNull();
+        var loaded = (effect.Stacks, effect.RemainingTime, effect.Duration);
+        restored.Advance(1);
+
+        // Assert
+        loaded.ShouldBe((3, 7d, 10d));
+        log.ShouldBe(["Removed(rage,Removed)", "Applied(poison)", "Ticked(poison)"]);
+
+        original.Free();
+        restored.Free();
+        DirAccess.RemoveAbsolute(poison.ResourcePath);
+    }
+
+    [TestCase]
+    public void Save_WhenADefinitionIsNotAResourceFile_LeavesItOut()
+    {
+        // Arrange
+        var (component, _) = CreateComponent();
+        component.ApplyEffect(MakeEffect());
+
+        // Act
+        var data = component.Save();
+
+        // Assert
+        data["effects"].AsGodotArray().Count.ShouldBe(0);
+
+        component.Free();
+    }
+
+    [TestCase]
+    public void Load_WhenADefinitionNoLongerExists_DropsTheEffect()
+    {
+        // Arrange
+        var gone = SaveDefinition(MakeEffect("gone"));
+        var (component, _) = CreateComponent();
+        component.ApplyEffect(gone);
+        var data = component.Save();
+        component.ClearEffects();
+        data["effects"].AsGodotArray<Godot.Collections.Dictionary<string, Variant>>()[0][
+            "definition"
+        ] = "user://status_effect_tests_missing.tres";
+
+        // Act
+        component.Load(data);
+
+        // Assert
+        component.GetActiveEffects().ShouldBeEmpty();
+
+        component.Free();
+        DirAccess.RemoveAbsolute(gone.ResourcePath);
+    }
 }

@@ -98,7 +98,8 @@ public partial class PersistenceMenu : Control
         {
             StatusLabel.Text = info is null
                 ? "No save yet."
-                : $"Saved {info.SavedAt.ToLocalTime():g}, seed {info.Metadata["seed"]}.";
+                : $"Saved {info.SavedAt.ToLocalTime():g}, seed {info.Metadata["seed"]}."
+                    + (info.IsBackup ? " The latest save is damaged; this is its backup." : "");
         }
     }
 

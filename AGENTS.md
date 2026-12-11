@@ -46,9 +46,9 @@ addons/ouranos_foundry/   Shipped addon (keep this path: icons are referenced by
     Types/        Plain C# types: records, enums, structs (no Godot base class)
     Utils/        Static helpers and plain helper classes
     README.md     Pieces, usage, extension points
-  Core/           Shared, feature-agnostic code (e.g. SeededRng, WeightedRandom, FoundryRandom, StateMachine, LogLevel, UpdateMode, Bresenham, StableId)
+  Core/           Shared, feature-agnostic code (e.g. SeededRng, WeightedRandom, FoundryRandom, StateMachine, NodePool, LogLevel, UpdateMode, Bresenham, StableId)
     Attributes/
-    Nodes/        Shared nodes (StateMachine, State)
+    Nodes/        Shared nodes (StateMachine, State, StatBlock, NodePool)
     Resources/    Shared resources (FoundryRandom)
     Types/
     Utils/
@@ -199,6 +199,11 @@ Write every issue and PR from the templates in [`docs/templates/`](docs/template
 - To expose randomness to the inspector or GDScript, export a `FoundryRandom` resource (seed + salt) or a `long Seed` (`SeededRng` isn't a Variant type, so APIs that take one are C#-only).
 - Never use `System.Random`, `GD.Randi()`/`GD.Randf()` or `RandomNumberGenerator` in features. Demos may seed from the clock; a feature may only behind an opt-out export (`LootTableRoller.AutoSeed`).
 
+### Pooling (all features)
+- Nodes that are spawned and freed constantly (projectiles, effects, pickups, floating text) come from a Core `NodePool`; see `Core/README.md#pooling`.
+- A scene that may be pooled ends itself with `NodePool.Recycle(this)` instead of `QueueFree()`. It works either way: an unpooled node is freed.
+- Per-use setup goes in `IPoolable.OnTakenFromPool`, not `_Ready`, which runs once per instance.
+
 ### Per-feature
 - **Abilities:** `Features/Abilities/README.md`. Covers the activation checks, cost wiring, charge and recharge rules, held (charged) activations and their cost modes, loadout slots, `UpdateMode` and the standalone `Cooldown`.
 - **Audio:** `Features/Audio/README.md`. Covers voice stealing, crossfades, playlists and saving volumes.
@@ -207,11 +212,11 @@ Write every issue and PR from the templates in [`docs/templates/`](docs/template
 - **Combat:** `Features/Combat/README.md`. Covers hitboxes and hurtboxes, the team and self-hit rules, activations and rehits, invulnerability windows, and projectiles.
 - **Loot tables:** `Features/LootTables/README.md`. Covers the entry hierarchy, `IsEligible`/`Resolve` overrides, and the depth and cycle limits.
 - **Procedural generation:** `Features/ProceduralGeneration/README.md`. Covers the two pass types, `[RequiresPasses]`, and threading.
-- **Health:** `Features/Health/README.md`. Covers the component, the `ModifyDamage`/`ModifyHeal` hooks, `Kill`/`Revive`, UI monitors, `MaxHealthProvider` and serialization.
+- **Health:** `Features/Health/README.md`. Covers the component, the `ModifyDamage`/`ModifyHeal` hooks, `Kill`/`Revive`, max health from a `StatBlock` or `MaxHealthProvider`, serialization, and the UI monitors with their bring-your-own-bar and override hooks.
 - **Interaction:** `Features/Interaction/README.md`. Covers interactables, focus selection, hold-to-use, the first-person ray and the prompt.
-- **Status effects:** `Features/StatusEffects/README.md`. Covers stacking policies, tick timing, `UpdateMode` and the definition hooks.
+- **Status effects:** `Features/StatusEffects/README.md`. Covers stacking policies, runtime stack and duration control, tick timing, `UpdateMode`, the definition hooks and saving.
 - **Debug tools:** `Features/DebugTools/README.md`. Covers the console, overlay, release-build behaviour and GDScript registration.
-- **Persistence:** `Features/Persistence/README.md`. Covers `ISaveable` (in Core, so any feature can implement it), `SaveManager` slots, the file format and migrations.
+- **Persistence:** `Features/Persistence/README.md`. Covers `ISaveable` (in Core, so any feature can implement it), `SaveManager` slots, background saves, backups, the file format and migrations.
 - **Quests:** `Features/Quests/README.md`. Covers objectives and how events move them, the quest lifecycle, `AutoStart`, achievements and saving.
 - **Reputation:** `Features/Reputation/README.md`. Covers scopes and how a change spreads along their line, pinned scopes, tiers, conditions and saving.
 - **Scene flow:** `Features/SceneFlow/README.md`. Covers scene changes and loading, transitions, splash screens and the `GameLoop` boot rules.

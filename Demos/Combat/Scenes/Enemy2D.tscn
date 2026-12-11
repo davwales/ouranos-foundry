@@ -41,7 +41,7 @@ BaseMaxHealth = 60.0
 AllowRevival = true
 
 [node name="HealthBar" type="Node2D" parent="." node_paths=PackedStringArray("Target")]
-position = Vector2(-32, -40)
+position = Vector2(0, -36)
 script = ExtResource("4_bar")
 Target = NodePath("../Health")
 

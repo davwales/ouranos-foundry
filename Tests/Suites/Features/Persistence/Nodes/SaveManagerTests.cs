@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Core.Types;
@@ -629,6 +630,198 @@ public class SaveManagerTests
         // Assert
         has.ShouldBeFalse();
         deleted.ShouldBeFalse();
+
+        Cleanup(root, directory);
+    }
+
+    // ---- Background saves, the header line and backups ----
+
+    private static string GlobalPath(SaveManager manager)
+    {
+        return ProjectSettings.GlobalizePath(manager.GetSlotPath(Slot));
+    }
+
+    [TestCase]
+    public async Task SaveAsync_WritesTheSlotAndEmitsSavedOnTheMainThread()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var saveable = AddSaveable(root, "Player", "player");
+        saveable.Count = 7;
+        var mainThread = System.Environment.CurrentManagedThreadId;
+        var savedOnThread = -1;
+        manager.Saved += _ => savedOnThread = System.Environment.CurrentManagedThreadId;
+
+        // Act
+        var pending = manager.SaveAsync(Slot);
+        saveable.Count = 0;
+        var saved = await pending;
+        var loaded = manager.Load(Slot);
+
+        // Assert
+        saved.ShouldBeTrue();
+        savedOnThread.ShouldBe(mainThread);
+        loaded.ShouldBeTrue();
+        saveable.Count.ShouldBe(7);
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void Load_WhileBackgroundSavesAreInFlight_SeesTheLastOne()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var saveable = AddSaveable(root, "Player", "player");
+
+        // Act
+        for (var count = 1; count <= 5; count++)
+        {
+            saveable.Count = count;
+            _ = manager.SaveAsync(Slot);
+        }
+
+        saveable.Count = 0;
+        var loaded = manager.Load(Slot);
+
+        // Assert
+        loaded.ShouldBeTrue();
+        saveable.Count.ShouldBe(5);
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public async Task SaveAsync_WhenASaveableThrows_ReportsFailureWithoutWriting()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        AddSaveable(root, "Player", "player").ThrowOnSave = true;
+        var failures = new List<string>();
+        manager.SaveFailed += (slot, _) => failures.Add(slot);
+
+        // Act
+        var saved = await manager.SaveAsync(Slot);
+
+        // Assert
+        saved.ShouldBeFalse();
+        failures.ShouldBe([Slot]);
+        manager.HasSave(Slot).ShouldBeFalse();
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void GetSlotInfo_ReadsTheHeaderLineWithoutTheBody()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager(version: 3);
+        AddSaveable(root, "Player", "player");
+        manager.Save(Slot, new() { ["location"] = "Harbour" });
+        var path = GlobalPath(manager);
+        var headerLine = File.ReadAllLines(path)[0];
+        File.WriteAllText(path, headerLine + "\n{ not a save");
+
+        // Act
+        var info = manager.GetSlotInfo(Slot);
+
+        // Assert
+        info.ShouldNotBeNull();
+        info.Version.ShouldBe(3);
+        info.Metadata["location"].AsString().ShouldBe("Harbour");
+        info.IsBackup.ShouldBeFalse();
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void LoadAndGetSlotInfo_WithAFormat1File_StillReadIt()
+    {
+        // Arrange: format 1 had no header line, only the body.
+        var (root, manager, directory) = CreateManager();
+        var saveable = AddSaveable(root, "Player", "player");
+        saveable.Count = 7;
+        manager.Save(Slot, new() { ["location"] = "Harbour" });
+        var path = GlobalPath(manager);
+        File.WriteAllText(path, File.ReadAllLines(path)[1].Replace("\"format\":2", "\"format\":1"));
+        saveable.Count = 0;
+
+        // Act
+        var info = manager.GetSlotInfo(Slot);
+        var loaded = manager.Load(Slot);
+
+        // Assert
+        info.ShouldNotBeNull();
+        info.Metadata["location"].AsString().ShouldBe("Harbour");
+        loaded.ShouldBeTrue();
+        saveable.Count.ShouldBe(7);
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void Load_WhenTheFileIsCorruptAndThereIsABackup_LoadsTheBackup()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var saveable = AddSaveable(root, "Player", "player");
+        saveable.Count = 1;
+        manager.Save(Slot, new() { ["location"] = "Harbour" });
+        saveable.Count = 2;
+        manager.Save(Slot, new() { ["location"] = "Castle" });
+        File.WriteAllText(GlobalPath(manager), "{ nope");
+
+        // Act
+        var info = manager.GetSlotInfo(Slot);
+        var loaded = manager.Load(Slot);
+
+        // Assert
+        info.ShouldNotBeNull();
+        info.IsBackup.ShouldBeTrue();
+        info.Metadata["location"].AsString().ShouldBe("Harbour");
+        loaded.ShouldBeTrue();
+        saveable.Count.ShouldBe(1);
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void Save_WithKeepBackupOff_WritesNoBackup()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        manager.With(SaveManager.PropertyName.KeepBackup, false);
+        AddSaveable(root, "Player", "player");
+
+        // Act
+        manager.Save(Slot);
+        manager.Save(Slot);
+
+        // Assert
+        File.Exists(GlobalPath(manager) + ".bak").ShouldBeFalse();
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void DeleteSave_RemovesTheBackupToo()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        AddSaveable(root, "Player", "player");
+        manager.Save(Slot);
+        manager.Save(Slot);
+        var backup = GlobalPath(manager) + ".bak";
+        var hadBackup = File.Exists(backup);
+
+        // Act
+        var deleted = manager.DeleteSave(Slot);
+
+        // Assert
+        hadBackup.ShouldBeTrue();
+        deleted.ShouldBeTrue();
+        File.Exists(backup).ShouldBeFalse();
+        manager.GetSlots().ShouldBeEmpty();
 
         Cleanup(root, directory);
     }

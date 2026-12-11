@@ -1,0 +1,78 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Demos/Pooling/Scripts/PoolingDemo.cs" id="1_demo"]
+[ext_resource type="Script" path="res://addons/ouranos_foundry/Core/Nodes/NodePool.cs" id="2_pool"]
+[ext_resource type="PackedScene" path="res://Demos/Pooling/Scenes/PooledBullet.tscn" id="3_bullet"]
+
+[node name="PoolingDemo" type="Node2D" node_paths=PackedStringArray("Bullets", "Stats", "FireRate", "MaxSize", "Overflow")]
+script = ExtResource("1_demo")
+Bullets = NodePath("Bullets")
+Stats = NodePath("Hud/Panel/Layout/Stats")
+FireRate = NodePath("Hud/Panel/Layout/FireRateRow/FireRate")
+MaxSize = NodePath("Hud/Panel/Layout/MaxSizeRow/MaxSize")
+Overflow = NodePath("Hud/Panel/Layout/OverflowRow/Overflow")
+
+[node name="Bullets" type="Node" parent="."]
+script = ExtResource("2_pool")
+Scene = ExtResource("3_bullet")
+Prewarm = 64
+MaxSize = 400
+
+[node name="Hud" type="CanvasLayer" parent="."]
+
+[node name="Panel" type="PanelContainer" parent="Hud"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 436.0
+offset_bottom = 180.0
+
+[node name="Layout" type="VBoxContainer" parent="Hud/Panel"]
+layout_mode = 2
+
+[node name="Title" type="Label" parent="Hud/Panel/Layout"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Pooling Demo"
+
+[node name="Stats" type="Label" parent="Hud/Panel/Layout"]
+layout_mode = 2
+
+[node name="FireRateRow" type="HBoxContainer" parent="Hud/Panel/Layout"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Hud/Panel/Layout/FireRateRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "Bullets / second"
+
+[node name="FireRate" type="HSlider" parent="Hud/Panel/Layout/FireRateRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 400.0
+value = 60.0
+
+[node name="MaxSizeRow" type="HBoxContainer" parent="Hud/Panel/Layout"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Hud/Panel/Layout/MaxSizeRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "Max size (0: none)"
+
+[node name="MaxSize" type="SpinBox" parent="Hud/Panel/Layout/MaxSizeRow"]
+layout_mode = 2
+max_value = 2000.0
+step = 10.0
+
+[node name="OverflowRow" type="HBoxContainer" parent="Hud/Panel/Layout"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Hud/Panel/Layout/OverflowRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+text = "When full"
+
+[node name="Overflow" type="OptionButton" parent="Hud/Panel/Layout/OverflowRow"]
+layout_mode = 2
+size_flags_horizontal = 3

@@ -55,9 +55,9 @@ script = ExtResource("4_health")
 AllowRevival = true
 
 [node name="HealthBar" type="Node2D" parent="." node_paths=PackedStringArray("Target")]
-position = Vector2(-32, -40)
+position = Vector2(0, -36)
 script = ExtResource("5_bar")
-FullColor = Color(0.3, 0.9, 0.4, 1)
+FillColor = Color(0.3, 0.9, 0.4, 1)
 Target = NodePath("../Health")
 
 [node name="Fighter" type="Node" parent="." node_paths=PackedStringArray("Body", "Hurtbox", "Health", "Visual")]

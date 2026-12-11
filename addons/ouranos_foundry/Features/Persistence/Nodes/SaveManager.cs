@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading.Tasks;
 using Godot;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Features.Persistence.Types;
@@ -15,8 +16,10 @@ namespace Ouranos.Foundry.Features.Persistence.Nodes;
 /// Writes every <c>ISaveable</c> into a named save slot and restores them from it. Saveables
 /// are the nodes in <c>SaveGroup</c> (none when it is empty) plus any object passed to
 /// <c>Register</c>. A slot is one
-/// file under <c>SaveDirectory</c>, written atomically (temp file, then rename), with a
-/// versioned header; older saves go through <c>Migrate</c> before they are loaded.
+/// file under <c>SaveDirectory</c>, written atomically (temp file, then rename) with the
+/// save it replaces kept as a backup, and with a versioned header that a load menu reads
+/// without parsing the rest; older saves go through <c>Migrate</c> before they are loaded.
+/// <c>SaveAsync</c> does the encoding and writing off the main thread.
 /// <para>
 /// The manager keeps the data of the last save or load, so entries whose saveable isn't
 /// present (another level, an unspawned node) are carried into the next save rather than
@@ -40,7 +43,11 @@ public partial class SaveManager : Node
     public const string Group = "save_manager";
 
     // The layout of the file itself, as opposed to Version, the game's data version.
-    private const int FileFormat = 1;
+    // 2 added the header line; a format 1 file is the body alone.
+    private const int FileFormat = 2;
+    private const string BackupSuffix = ".bak";
+    private const string TempSuffix = ".tmp";
+    private const string BackupKey = "backup";
 
     private const string FormatKey = "format";
     private const string VersionKey = "version";
@@ -78,6 +85,13 @@ public partial class SaveManager : Node
     [Export]
     public bool RestoreOnEnter { get; private set; }
 
+    /// <summary>
+    /// Keeps the save a slot held before the last one as <c>&lt;file&gt;.bak</c>. <c>Load</c>
+    /// and <c>GetSlotInfo</c> fall back to it when the slot's file can't be read.
+    /// </summary>
+    [Export]
+    public bool KeepBackup { get; private set; } = true;
+
     [Signal]
     public delegate void SavedEventHandler(string slot);
 
@@ -94,6 +108,10 @@ public partial class SaveManager : Node
 
     // SaveKey to entry, from the last save or load.
     private Godot.Collections.Dictionary<string, Variant> _data = [];
+
+    // The last background write. Each one starts after the one before, so two saves never
+    // write the same files at once.
+    private Task _writes = Task.CompletedTask;
 
     /// <summary>
     /// The first manager in the tree, e.g. the autoload, or null. Managers are found in tree
@@ -119,6 +137,9 @@ public partial class SaveManager : Node
         {
             GetTree().NodeAdded -= OnNodeAdded;
         }
+
+        // A save in flight when the game quits or the manager is freed still reaches the disk.
+        _writes.Wait();
     }
 
     /// <summary>
@@ -142,39 +163,40 @@ public partial class SaveManager : Node
     /// Saves every saveable into <paramref name="slot"/>, replacing what was there.
     /// <paramref name="metadata"/> (play time, location, …) is stored in the header, where
     /// <c>GetSlotInfo</c> reads it for a load menu. Emits <c>Saved</c> or <c>SaveFailed</c>.
+    /// The held data is updated as soon as every saveable has been read, as by <c>Capture</c>.
     /// </summary>
     public bool Save(string slot, Godot.Collections.Dictionary<string, Variant>? metadata = null)
     {
-        // A copy, so a failed save leaves the held data as it was.
-        var data = _data.Duplicate();
-        try
+        if (Collect(slot, metadata) is not { } write)
         {
-            var path = GetGlobalSlotPath(slot);
-            foreach (var (key, saveable) in CollectSaveables())
-            {
-                data[key] = saveable.Save();
-            }
-
-            var file = new Godot.Collections.Dictionary<string, Variant>
-            {
-                [FormatKey] = FileFormat,
-                [VersionKey] = Version,
-                [SavedAtKey] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                [MetadataKey] = metadata ?? [],
-                [DataKey] = data,
-            };
-            WriteAtomically(path, Encode(file));
-        }
-        catch (Exception e)
-        {
-            GD.PushError($"SaveManager: saving slot '{slot}' failed: {e}");
-            EmitSignal(SignalName.SaveFailed, slot, e.Message);
             return false;
         }
 
-        _data = data;
-        EmitSignal(SignalName.Saved, slot);
-        return true;
+        _writes.Wait();
+        return Finish(slot, write.Run(this));
+    }
+
+    /// <summary>
+    /// <c>Save</c> without the hitch, for autosaves and large worlds: the saveables are read
+    /// now, on the main thread, and the file is encoded and written on a worker thread.
+    /// <c>Saved</c> or <c>SaveFailed</c> is emitted on the main thread when it is done.
+    /// Saves are written in the order they were asked for, and <c>Load</c> waits for them.
+    /// </summary>
+    public async Task<bool> SaveAsync(
+        string slot,
+        Godot.Collections.Dictionary<string, Variant>? metadata = null
+    )
+    {
+        if (Collect(slot, metadata) is not { } write)
+        {
+            return false;
+        }
+
+        // The worker gets a copy: the held data may change while it encodes.
+        write = write with { Contents = write.Contents.Duplicate(true) };
+        var task = _writes.ContinueWith(_ => write.Run(this), TaskScheduler.Default);
+        _writes = task;
+        return Finish(slot, await task);
     }
 
     /// <summary>
@@ -187,12 +209,13 @@ public partial class SaveManager : Node
         try
         {
             var path = GetGlobalSlotPath(slot);
+            _writes.Wait();
             if (!File.Exists(path))
             {
                 throw new FileNotFoundException($"No save in slot '{slot}'.");
             }
 
-            _data = ReadData(Decode(File.ReadAllBytes(path)));
+            _data = ReadData(ReadFile(slot, path));
         }
         catch (Exception e)
         {
@@ -273,12 +296,17 @@ public partial class SaveManager : Node
     /// <summary>False, with an error, when <paramref name="slot"/> isn't a valid name.</summary>
     public bool HasSave(string slot)
     {
+        _writes.Wait();
         return TryGetGlobalSlotPath(slot) is { } path && File.Exists(path);
     }
 
-    /// <summary>Returns false when there was no save, or it couldn't be deleted.</summary>
+    /// <summary>
+    /// Deletes the slot's save and its backup. Returns false when there was no save, or it
+    /// couldn't be deleted.
+    /// </summary>
     public bool DeleteSave(string slot)
     {
+        _writes.Wait();
         if (TryGetGlobalSlotPath(slot) is not { } path || !File.Exists(path))
         {
             return false;
@@ -287,6 +315,7 @@ public partial class SaveManager : Node
         try
         {
             File.Delete(path);
+            File.Delete(path + BackupSuffix);
             return true;
         }
         catch (Exception e)
@@ -299,6 +328,7 @@ public partial class SaveManager : Node
     /// <summary>The names of the saved slots, in ordinal order.</summary>
     public string[] GetSlots()
     {
+        _writes.Wait();
         var directory = ProjectSettings.GlobalizePath(SaveDirectory);
         if (!Directory.Exists(directory))
         {
@@ -315,7 +345,10 @@ public partial class SaveManager : Node
         ];
     }
 
-    /// <summary>A slot's header, or null when the slot is empty or unreadable.</summary>
+    /// <summary>
+    /// A slot's header, or null when the slot is empty or unreadable. Reads the header line
+    /// only, so listing many large slots is cheap.
+    /// </summary>
     public SaveSlotInfo? GetSlotInfo(string slot)
     {
         var header = GetSlotHeader(slot);
@@ -328,37 +361,48 @@ public partial class SaveManager : Node
             slot,
             header[VersionKey].AsInt32(),
             DateTimeOffset.FromUnixTimeSeconds(header[SavedAtKey].AsInt64()).UtcDateTime,
-            ToStringDictionary(header[MetadataKey], MetadataKey)
+            ToStringDictionary(header[MetadataKey], MetadataKey),
+            header[BackupKey].AsBool()
         );
     }
 
     /// <summary>
-    /// <c>GetSlotInfo</c> for GDScript: <c>version</c>, <c>saved_at</c> (Unix seconds, UTC)
-    /// and <c>metadata</c>, or an empty dictionary when the slot is empty or unreadable.
+    /// <c>GetSlotInfo</c> for GDScript: <c>version</c>, <c>saved_at</c> (Unix seconds, UTC),
+    /// <c>metadata</c> and <c>backup</c> (true when the slot's header is unreadable and this
+    /// describes its backup), or an empty dictionary when the slot is empty or unreadable.
     /// </summary>
     public Godot.Collections.Dictionary<string, Variant> GetSlotHeader(string slot)
     {
-        try
+        _writes.Wait();
+        if (TryGetGlobalSlotPath(slot) is not { } path || !File.Exists(path))
         {
-            var path = GetGlobalSlotPath(slot);
-            if (!File.Exists(path))
-            {
-                return [];
-            }
-
-            var file = Decode(File.ReadAllBytes(path));
-            return new()
-            {
-                [VersionKey] = file[VersionKey].AsInt32(),
-                [SavedAtKey] = file[SavedAtKey].AsInt64(),
-                [MetadataKey] = ToStringDictionary(file[MetadataKey], MetadataKey),
-            };
-        }
-        catch (Exception e)
-        {
-            GD.PushWarning($"SaveManager: can't read slot '{slot}': {e.Message}");
             return [];
         }
+
+        foreach (var isBackup in (bool[])[false, true])
+        {
+            try
+            {
+                var file = ReadHeader(isBackup ? path + BackupSuffix : path);
+                return new()
+                {
+                    [VersionKey] = file[VersionKey].AsInt32(),
+                    [SavedAtKey] = file[SavedAtKey].AsInt64(),
+                    [MetadataKey] = ToStringDictionary(file[MetadataKey], MetadataKey),
+                    [BackupKey] = isBackup,
+                };
+            }
+            catch (Exception e) when (!isBackup)
+            {
+                GD.PushWarning($"SaveManager: can't read slot '{slot}': {e.Message}");
+            }
+            catch (Exception)
+            {
+                // No usable backup either.
+            }
+        }
+
+        return [];
     }
 
     /// <summary>The slot's file path, e.g. <c>user://saves/slot1.json</c>.</summary>
@@ -388,7 +432,9 @@ public partial class SaveManager : Node
     /// <summary>
     /// Turns a save file into bytes. The default writes JSON with Godot's
     /// <c>JSON.from_native</c> encoding, which keeps every value's type (int or float,
-    /// <c>Vector2I</c>, packed arrays) and drops objects. Override for another format.
+    /// <c>Vector2I</c>, packed arrays) and drops objects. Override for another format. It
+    /// runs on a worker thread during <c>SaveAsync</c>, so it must not touch the scene tree.
+    /// The header line that <c>GetSlotInfo</c> reads is written separately, as plain JSON.
     /// </summary>
     protected virtual byte[] Encode(Godot.Collections.Dictionary<string, Variant> file)
     {
@@ -574,23 +620,127 @@ public partial class SaveManager : Node
         }
     }
 
-    // Write and flush a temp file, then rename it over the slot: a crash mid-write leaves
-    // the previous save intact.
-    private static void WriteAtomically(string path, byte[] bytes)
+    // Reads every saveable into a copy of the held data, which it then replaces. Null, after
+    // reporting the failure, when the slot name is invalid or a saveable throws.
+    private PendingWrite? Collect(
+        string slot,
+        Godot.Collections.Dictionary<string, Variant>? metadata
+    )
     {
-        if (Path.GetDirectoryName(path) is { } directory)
+        var data = _data.Duplicate();
+        string path;
+        try
         {
-            Directory.CreateDirectory(directory);
+            path = GetGlobalSlotPath(slot);
+            foreach (var (key, saveable) in CollectSaveables())
+            {
+                data[key] = saveable.Save();
+            }
+        }
+        catch (Exception e)
+        {
+            Finish(slot, e);
+            return null;
         }
 
-        var tempPath = path + ".tmp";
-        using (var stream = File.Create(tempPath))
+        _data = data;
+        var file = new Godot.Collections.Dictionary<string, Variant>
         {
-            stream.Write(bytes);
-            stream.Flush(flushToDisk: true);
+            [FormatKey] = FileFormat,
+            [VersionKey] = Version,
+            [SavedAtKey] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            [MetadataKey] = metadata ?? [],
+            [DataKey] = data,
+        };
+        return new PendingWrite(path, file, KeepBackup);
+    }
+
+    // On the main thread. The manager may have been freed while a background save ran.
+    private bool Finish(string slot, Exception? error)
+    {
+        if (error is not null)
+        {
+            GD.PushError($"SaveManager: saving slot '{slot}' failed: {error}");
         }
 
-        File.Move(tempPath, path, overwrite: true);
+        if (IsInstanceValid(this))
+        {
+            if (error is null)
+            {
+                EmitSignal(SignalName.Saved, slot);
+            }
+            else
+            {
+                EmitSignal(SignalName.SaveFailed, slot, error.Message);
+            }
+        }
+
+        return error is null;
+    }
+
+    // The slot's file, or its backup when the file is unreadable.
+    private Godot.Collections.Dictionary<string, Variant> ReadFile(string slot, string path)
+    {
+        try
+        {
+            return Decode(Body(File.ReadAllBytes(path)));
+        }
+        catch (Exception e) when (File.Exists(path + BackupSuffix))
+        {
+            GD.PushWarning(
+                $"SaveManager: slot '{slot}' is unreadable ({e.Message}); loading its backup."
+            );
+            return Decode(Body(File.ReadAllBytes(path + BackupSuffix)));
+        }
+    }
+
+    // The header fields, from the first line alone when the file has a header line.
+    private Godot.Collections.Dictionary<string, Variant> ReadHeader(string path)
+    {
+        string? line;
+        using (var reader = new StreamReader(path, Encoding.UTF8))
+        {
+            line = reader.ReadLine();
+        }
+
+        // A format 1 JSON save is one line holding everything, header fields included.
+        return ParseHeader(line) ?? Decode(Body(File.ReadAllBytes(path)));
+    }
+
+    private static Godot.Collections.Dictionary<string, Variant>? ParseHeader(string? line)
+    {
+        using var json = new Json();
+        if (string.IsNullOrEmpty(line) || json.Parse(line) != Error.Ok)
+        {
+            return null;
+        }
+
+        var value = Json.ToNative(json.Data);
+        if (value.VariantType != Variant.Type.Dictionary)
+        {
+            return null;
+        }
+
+        var header = ToStringDictionary(value, "The header");
+        return
+            header.ContainsKey(VersionKey)
+            && header.ContainsKey(SavedAtKey)
+            && header.ContainsKey(MetadataKey)
+            ? header
+            : null;
+    }
+
+    // What Encode wrote: the bytes after the header line, or all of them in a format 1 file.
+    private static byte[] Body(byte[] bytes)
+    {
+        var end = Array.IndexOf(bytes, (byte)'\n');
+        if (end < 0)
+        {
+            return bytes;
+        }
+
+        var header = ParseHeader(Encoding.UTF8.GetString(bytes, 0, end));
+        return header is null || header.ContainsKey(DataKey) ? bytes : bytes[(end + 1)..];
     }
 
     // Copies into a String-keyed dictionary, whether the source was typed or not.
@@ -611,6 +761,57 @@ public partial class SaveManager : Node
         }
 
         return result;
+    }
+
+    // One save on its way to the disk; Run may be called on a worker thread.
+    private sealed record PendingWrite(
+        string TargetPath,
+        Godot.Collections.Dictionary<string, Variant> Contents,
+        bool KeepBackup
+    )
+    {
+        // Null, or what went wrong.
+        public Exception? Run(SaveManager manager)
+        {
+            try
+            {
+                var header = Contents.Duplicate();
+                header.Remove(DataKey);
+                var headerLine = Json.Stringify(Json.FromNative(header)) + "\n";
+                Write([.. Encoding.UTF8.GetBytes(headerLine), .. manager.Encode(Contents)]);
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e;
+            }
+        }
+
+        // Write and flush a temp file, then swap it in: a crash mid-write leaves the
+        // previous save intact, and the swap keeps it as the backup.
+        private void Write(byte[] bytes)
+        {
+            if (Path.GetDirectoryName(TargetPath) is { } directory)
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var tempPath = TargetPath + TempSuffix;
+            using (var stream = File.Create(tempPath))
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (KeepBackup && File.Exists(TargetPath))
+            {
+                File.Replace(tempPath, TargetPath, TargetPath + BackupSuffix);
+            }
+            else
+            {
+                File.Move(tempPath, TargetPath, overwrite: true);
+            }
+        }
     }
 
     // A node saved through script methods instead of ISaveable, e.g. one written in GDScript.
