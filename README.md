@@ -92,3 +92,9 @@ GODOT_BIN=/path/to/Godot dotnet test Tests --settings Tests/.runsettings   # all
 ```
 
 Suites that don't create Godot objects run without `GODOT_BIN`.
+
+## Contributing
+
+Thanks for stopping by, and a genuine thank-you to everyone who has sent a fix my way. Foundry is a personal project that I build for my own games, though, and I can't give pull requests the attention they deserve. So I'm not accepting contributions.
+
+The good news is that you don't need my permission to make it yours. Fork it, bend it to fit your game, and keep whatever is useful. If it saves you an afternoon, that's the best contribution I could ask for.
