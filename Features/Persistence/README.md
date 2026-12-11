@@ -7,8 +7,8 @@ Save slots for any game state. Anything that implements `ISaveable` can be saved
 | Type | Kind | Role |
 |------|------|------|
 | `ISaveable` | interface (`Core/Types`) | `SaveKey`, `Save()` → `Dictionary<string, Variant>`, `Load(data)`. It lives in Core, so any feature can implement it without referencing this one. |
-| `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Capture()`, `Forget(key)`, `ClearData()`. Static `Find(tree)`. |
-| `SaveSlotInfo` | record | A slot's header: `Version`, `SavedAt` (UTC) and the `Metadata` passed to `Save`. |
+| `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `SaveAsync(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Capture()`, `Forget(key)`, `ClearData()`. Static `Find(tree)`. |
+| `SaveSlotInfo` | record | A slot's header: `Version`, `SavedAt` (UTC), the `Metadata` passed to `Save`, and `IsBackup`. |
 
 ## Usage
 
@@ -18,6 +18,7 @@ Save slots for any game state. Anything that implements `ISaveable` can be saved
    - **GDScript nodes:** add them to the group and give them `save()` and `load(data)`; see [GDScript](#gdscript).
    - **Anything else** (a plain C# quest log, a settings resource): call `saveManager.Register(obj)`, and `Unregister` when it goes away.
 3. Call `saveManager.Save("slot1")` and `saveManager.Load("slot1")`. Both return false and emit `SaveFailed`/`LoadFailed` on failure; on success they emit `Saved`/`Loaded`.
+4. For autosaves and large saves, call `SaveAsync` instead, so the game doesn't hitch; see [Saving in the background](#saving-in-the-background).
 
 ```csharp
 public partial class Inventory : Node, ISaveable
@@ -56,6 +57,29 @@ if (saves.Load("slot1"))
 
 The same goes for every later scene change: nodes of the next level pick up their entries when they appear. Call `ClearData()` before starting a new game, so its nodes don't. The manager must outlive the scenes (an autoload, set up as a scene so `RestoreOnEnter` can be ticked).
 
+### Saving in the background
+
+`Save` reads every saveable, encodes the file and flushes it to disk before it returns, which costs a frame or more once a save is large. `SaveAsync` reads the saveables straight away, on the main thread, and does the encoding and writing on a worker thread:
+
+```csharp
+_ = saves.SaveAsync("autosave", metadata);    // fire and forget; Saved or SaveFailed follows
+
+if (await saves.SaveAsync("slot1"))           // or wait for it, e.g. before quitting to the menu
+{
+    GetTree().ChangeSceneToFile(MenuScene);
+}
+```
+
+- The save holds the state of the moment `SaveAsync` was called. Changes made while it is being written go into the next save.
+- `Saved`/`SaveFailed` are emitted on the main thread, and saves reach the disk in the order they were asked for. `Load`, `Save`, `DeleteSave`, the slot queries (`HasSave`, `GetSlots`, `GetSlotInfo`) and the manager leaving the tree (quitting included) wait for a save in flight, so nothing reads a half-written slot or loses the last autosave.
+- An `Encode` override runs on the worker thread during `SaveAsync`, so it must not touch the scene tree.
+
+### Load menus
+
+`GetSlots()` lists the slots and `GetSlotInfo(slot)` gives each one's `SavedAt`, `Version` and `Metadata`. Only the file's first line is read, so a menu of many large saves opens without parsing any of them. Put what the menu shows (location, play time, level) in the metadata.
+
+`info.IsBackup` is true when the slot's header can't be read and the info describes its backup, which is what `Load` will load; a menu can say so. Only the header is checked: a file damaged further down is found, and replaced by its backup, when it is loaded.
+
 ### GDScript
 
 A node in the group that isn't an `ISaveable` is saved through its `save()` and `load(data)` methods. It is keyed by its `save_key` property when it has one, else by its node path.
@@ -73,28 +97,32 @@ func load(data: Dictionary) -> void:
     coins = data["coins"]
 ```
 
-`Save`, `Load`, `HasSave`, `DeleteSave`, `GetSlots`, `Capture`, `Forget`, `RestoreAll` and `ClearData` are callable from GDScript. `GetSlotHeader(slot)` is `GetSlotInfo` as a dictionary: `version`, `saved_at` (Unix seconds) and `metadata`, or empty when there is no readable save. `Register`, `Restore` and `Find` are C#-only; from GDScript use the group and `get_tree().get_first_node_in_group("save_manager")`.
+`Save`, `Load`, `HasSave`, `DeleteSave`, `GetSlots`, `Capture`, `Forget`, `RestoreAll` and `ClearData` are callable from GDScript. `GetSlotHeader(slot)` is `GetSlotInfo` as a dictionary: `version`, `saved_at` (Unix seconds), `metadata` and `backup`, or empty when there is no readable save. `SaveAsync`, `Register`, `Restore` and `Find` are C#-only; from GDScript use the group and `get_tree().get_first_node_in_group("save_manager")`.
 
 ## Semantics
 
 - **Keys.** Each saveable's data is stored under its `SaveKey`, which must be unique and stable across runs. A node with an empty `SaveKey` is keyed by its scene-tree path, which is stable for nodes placed in a scene but not for nodes spawned at runtime with generated names; give those an explicit key. When two saveables share a key, the first is saved and an error is pushed for the second.
 - **Data.** `Save()` returns Variant-compatible values: numbers, strings, vectors, colours, packed arrays, and arrays and dictionaries of them. Godot objects and resources aren't saved. `Load` gets every value back with its type intact (an `int` stays an `int`, a `Vector2I` stays a `Vector2I`). Throw from `Load` when the data can't be used.
-- **Loading.** `Load` restores every saveable that has an entry in the slot and leaves the others alone. When a saveable throws, the others still load; `LoadFailed` then lists each failure as `key: message`. A slot that is missing, corrupt or from a newer version loads nothing.
-- **Absent saveables.** The manager keeps the data of the last save or load. An entry whose saveable isn't present (it belongs to another level, or hasn't spawned yet) is carried into the next save rather than dropped. Call `Forget(key)` for one that is gone for good (a destroyed enemy), and `ClearData()` when a new game starts.
+- **Loading.** `Load` restores every saveable that has an entry in the slot and leaves the others alone. When a saveable throws, the others still load; `LoadFailed` then lists each failure as `key: message`. A slot that is missing, from a newer version, or corrupt with no usable backup loads nothing.
+- **Absent saveables.** The manager keeps the data of the last save or load. A save updates it once every saveable has been read, even if writing the file then fails. An entry whose saveable isn't present (it belongs to another level, or hasn't spawned yet) is carried into the next save rather than dropped. Call `Forget(key)` for one that is gone for good (a destroyed enemy), and `ClearData()` when a new game starts.
 - **Restoring later.** With `RestoreOnEnter`, a group node is restored after its own `_Ready`, so start-up values (full health) don't replace the saved ones; a parent's `_Ready` runs later still and sees the restored state. A node that leaves the tree and enters it again is not restored a second time. Without it, call `Restore(saveable)` per saveable or `RestoreAll()` once the scene is in. The held data changes on `Save`, `Load` and `Capture()`: call `Capture()` before leaving a level whose state should be there on the way back (opened chests, a defeated boss), without writing a file.
 - **Settings and other separate files.** A manager saves and loads every node in its `SaveGroup`, so a second manager that only changes `SaveDirectory` still writes, and on `Load` rolls back, all game state. For a settings file, clear `SaveGroup` on that manager: it then handles only what you `Register` (e.g. the `AudioManager`). Alternatively give it a group of its own.
-- **Atomic writes.** A slot is written to `<slot>.json.tmp`, flushed to disk and renamed over the old file, so a crash mid-save leaves the previous save intact. A failed save writes nothing.
+- **Atomic writes.** A slot is written to `<slot>.json.tmp`, flushed to disk and swapped in for the old file, so a crash mid-save leaves the previous save intact. A failed save writes nothing.
+- **Backups.** With `KeepBackup` (on by default), the save a slot held before is kept as `<slot>.json.bak`. When the slot's file can't be read (a damaged disk, a bad sync), `Load` loads the backup instead, with a warning, and `GetSlotInfo` reports it with `IsBackup`. `DeleteSave` removes both. Backups aren't slots: `GetSlots` doesn't list them.
 - **Files.** Slots are `SaveDirectory/<slot>.FileExtension` (default `user://saves/<slot>.json`). A slot name must be a valid file name: `Save` and `Load` fail on any other, and `HasSave` and `DeleteSave` push an error and return false.
 
 ## File format and versions
 
 ```
-{ format, version, saved_at, metadata: {…}, data: { <SaveKey>: { … }, … } }
+{ format, version, saved_at, metadata: {…} }                                    ← header line
+{ format, version, saved_at, metadata: {…}, data: { <SaveKey>: { … }, … } }   ← body
 ```
+
+- The **header line** is plain JSON, always, and is all `GetSlotInfo` reads. The **body** is what `Encode` returns and what `Load` reads; it repeats the header fields, so it stands on its own. Saves from before the header line (format 1: the body alone) still load.
 
 - `format` is the layout of the file itself, owned by Foundry. `version` is your game's data version, `SaveManager.Version` (default 1).
 - **Migrations:** when you change the shape of saved data, raise `Version` and override `Migrate(data, fromVersion)` in a `SaveManager` subclass. It runs on every save older than `Version`, before anything is loaded; `data` maps each SaveKey to its entry. A save newer than `Version` fails to load.
-- **Encoding:** the default is JSON through Godot's `JSON.from_native`, which records each value's type (`"i:42"`, `{"type": "Vector2i", "args": [1, 2]}`). Override `Encode`/`Decode` for another format, such as compressed or encrypted bytes.
+- **Encoding:** the default is JSON through Godot's `JSON.from_native`, which records each value's type (`"i:42"`, `{"type": "Vector2i", "args": [1, 2]}`). Override `Encode`/`Decode` for another format, such as compressed or encrypted bytes. They cover the body only: the header line, with your metadata, stays readable.
 - `metadata` holds whatever you pass to `Save(slot, metadata)` (location, play time, …). Read it for a load menu with `GetSlotInfo(slot)`, alongside `SavedAt`.
 
 ## Extending
