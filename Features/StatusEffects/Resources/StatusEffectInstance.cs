@@ -14,7 +14,11 @@ namespace Ouranos.Foundry.Features.StatusEffects.Resources;
 [GlobalClass]
 public partial class StatusEffectInstance : Resource
 {
-    public StatusEffectInstance() { }
+    // Godot needs this one; the component uses the other.
+    public StatusEffectInstance()
+    {
+        Definition = new();
+    }
 
     internal StatusEffectInstance(StatusEffectDefinition definition, GodotObject? source)
     {
@@ -22,7 +26,7 @@ public partial class StatusEffectInstance : Resource
         Source = source;
     }
 
-    public StatusEffectDefinition Definition { get; } = new();
+    public StatusEffectDefinition Definition { get; }
 
     /// <summary>
     /// Whoever applied the effect most recently: a node, an item resource, or null.
