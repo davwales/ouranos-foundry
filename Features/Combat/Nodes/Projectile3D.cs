@@ -2,6 +2,7 @@
 
 using System.Linq;
 using Godot;
+using Ouranos.Foundry.Core.Nodes;
 using Ouranos.Foundry.Features.Combat.Resources;
 using Ouranos.Foundry.Features.Combat.Types;
 using Ouranos.Foundry.Features.Combat.Utils;
@@ -292,7 +293,7 @@ public partial class Projectile3D : Node3D
 
         if (FreeOnStop)
         {
-            QueueFree();
+            NodePool.Recycle(this);
         }
     }
 }

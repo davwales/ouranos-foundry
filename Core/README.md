@@ -147,6 +147,68 @@ value = (base + Σ Add) × (1 + Σ PercentAdd) × Π Multiply
 - Derived stats (max health from vitality): listen to `StatChanged` and `SetBaseValue` on the derived stat.
 - Status effects that modify stats: subclass `StatusEffectDefinition`, add its modifiers in `OnApplied` with the effect instance as the source, and `RemoveModifiersFrom(effect)` in `OnRemoved`.
 
+## Pooling
+
+Reuse for things that are spawned and freed constantly (projectiles, hit effects, pickups, floating text), without the instantiation and GC hitches.
+
+### Pieces
+
+| Type | Kind | Role |
+|------|------|------|
+| `NodePool` | Node | Pools instances of `Scene`: `Get(parent?)`, `Get<T>()`, `Release`, `ReleaseAfter`, `ReleaseAll`; static `Recycle(node)` and `GetPool(node)`. Exports `Prewarm`, `MaxSize`, `Overflow`, `Lifetime`. Emits `Taken(node)` and `Released(node)`. |
+| `IPoolable` | interface | `OnTakenFromPool()` / `OnReturnedToPool()`: a pooled node or object resets its own state. |
+| `PoolOverflow` | enum | What `Get` does when all `MaxSize` nodes are in use: `Grow` (default), `ReuseOldest` or `Refuse`. |
+| `ObjectPool<T>` | C# class | The same for plain C# objects, engine-free: `Get`, `Release`, `Prewarm`, `Clear`. |
+
+### Usage
+
+1. Add a `NodePool` to the scene and assign the `Scene` it hands out. Set `Prewarm` to the number you expect to need at once, so they are made at load time.
+2. Take a node where you would have instantiated one, and place it:
+
+   ```csharp
+   var bullet = Bullets.Get<Bullet>();      // or Get<Bullet>(parent), e.g. a y-sorted layer
+   bullet?.Launch(muzzle.GlobalPosition, direction);
+   ```
+
+3. Give it back where you would have freed it. In the pooled scene's own script, `NodePool.Recycle(this)` replaces `QueueFree()`: it returns the node to its pool at the end of the frame, or frees it if it didn't come from one, so the scene works either way and never needs a reference to the pool. From outside, call `pool.Release(node)`, or let the pool do it: `Lifetime` releases every node that long after it is taken, and `ReleaseAfter(node, seconds)` does it for one.
+
+A reused node keeps the state it was released with, and its `_Ready` ran only once. Reset per-use state in `IPoolable`:
+
+```csharp
+public partial class Bullet : Node2D, IPoolable
+{
+    public void OnTakenFromPool()
+    {
+        _hits = 0;
+        _trail.Restart();
+    }
+
+    public void OnReturnedToPool()
+    {
+        _trail.Emitting = false;
+    }
+}
+```
+
+A GDScript node defines `on_taken_from_pool()` and `on_returned_to_pool()` instead, and gives itself back with `get_meta("foundry_node_pool").Release(self)`.
+
+For plain objects: `new ObjectPool<List<int>>(() => [], onRelease: list => list.Clear())`, then `Get()` and `Release(list)`.
+
+### Semantics
+
+- **Idle nodes** stay in the tree as children of the pool, hidden and with `ProcessMode` disabled, which also takes their collision objects out of the physics world and stops their timers and animations. `Get` restores the process mode and shows the node. Nothing enters or leaves the tree unless `Get` is given a parent, in which case `Release` moves the node back under the pool.
+- **Placement.** A pool is a plain `Node`, so a `Node2D` or `Node3D` taken without a parent is in world space. Set its position after `Get`; `OnTakenFromPool` has already run by then. With physics interpolation on, call `ResetPhysicsInterpolation()` after moving it.
+- **`MaxSize`** (0: no limit) caps the nodes the pool keeps, in use and idle together. When all are in use, `Overflow` decides: `Grow` makes an extra one, which is freed rather than kept when it comes back; `ReuseOldest` takes back the node that has been out the longest (its `OnReturnedToPool` runs) and hands it out again, which suits effects where the oldest is the least missed; `Refuse` makes `Get` return null.
+- **Release now or later.** `Release` acts at once, and pushes an error and returns false for a node that is already released or belongs elsewhere. Reparenting or disabling a collision object inside a physics callback (`body_entered`, `area_entered`) is not allowed by the engine, so use `Recycle` there: like `QueueFree`, it waits for the end of the frame, and calling it twice is harmless.
+- **Timed releases** (`Lifetime`, `ReleaseAfter`) count the pool's process time, so they pause with it. Releasing a node sooner cancels its timer.
+- **A freed node** is forgotten: a node freed while in use (its level was unloaded) no longer counts. Freeing the pool frees its idle nodes; nodes in use under another parent live on and are freed by their next `Recycle`.
+- **`ObjectPool<T>`** calls `onGet`/`onRelease` and the `IPoolable` hooks, keeps at most `maxSize` idle objects (0: no limit), returns false from a second `Release` of the same object, and is not thread-safe.
+
+### Extending
+
+- Override `NodePool.CreateInstance()` to build nodes in code or pick among several scenes.
+- Override `Activate(node)` / `Deactivate(node)` to change how a node is switched on and off, e.g. to keep an idle node processing.
+
 ## Damage types
 
 `DamageTypeDefinition` is a Resource naming one kind of damage (`Id`, `DisplayName`), shared by every feature that deals or resists damage, such as Combat and Health. The library defines no types, so they fit any genre: save one `.tres` per type (**New Resource → DamageTypeDefinition**), e.g. `fire.tres`, `plasma.tres`.
