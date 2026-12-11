@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using Ouranos.Foundry.Features.Dialogue.Types;
 using Kind = Ouranos.Foundry.Features.Dialogue.Types.DialogueStatement.Kind;
 
@@ -24,16 +23,6 @@ public sealed class DialogueSession
 {
     // A node that loops without showing anything would otherwise hang the game.
     private const int MaxStepsWithoutOutput = 100_000;
-
-    private static readonly Type[] FunctionTypes =
-    [
-        typeof(double),
-        typeof(float),
-        typeof(int),
-        typeof(long),
-        typeof(bool),
-        typeof(string),
-    ];
 
     private readonly Stack<IEnumerator<DialogueStatement>> _blocks = new();
     private DialogueProgram _program = new();
@@ -93,48 +82,7 @@ public sealed class DialogueSession
     /// </summary>
     public void RegisterFunction(string name, Delegate function)
     {
-        var parameters = function.Method.GetParameters();
-        if (
-            !parameters
-                .Select(parameter => parameter.ParameterType)
-                .Append(function.Method.ReturnType)
-                .All(FunctionTypes.Contains)
-        )
-        {
-            throw new ArgumentException(
-                $"Dialogue function '{name}' must take and return double, float, int, long, bool or string.",
-                nameof(function)
-            );
-        }
-
-        var required = parameters.Count(parameter => !parameter.HasDefaultValue);
-        Functions[name] = args =>
-        {
-            if (args.Length < required || args.Length > parameters.Length)
-            {
-                throw new DialogueException(
-                    $"{name}() takes {(required < parameters.Length ? $"{required} to " : "")}{parameters.Length} arguments, not {args.Length}."
-                );
-            }
-
-            var values = parameters.Select(
-                (parameter, i) =>
-                    i < args.Length
-                        ? ToParameter(args[i], parameter.ParameterType, name)
-                        : parameter.DefaultValue
-            );
-            try
-            {
-                return ToValue(
-                    function.DynamicInvoke([.. values])
-                        ?? throw new DialogueException($"{name}() returned nothing.")
-                );
-            }
-            catch (TargetInvocationException e) when (e.InnerException is { } inner)
-            {
-                throw new DialogueException($"{name}() failed: {inner.Message}");
-            }
-        };
+        Functions[name] = DialogueValue.Wrap(name, function);
     }
 
     /// <summary>
@@ -201,7 +149,7 @@ public sealed class DialogueSession
 
     internal object GetVariable(string name)
     {
-        return ToValue(
+        return DialogueValue.ToValue(
             ReadVariable(name)
                 ?? throw new DialogueException(
                     $"${name} has no value. Declare it with <<declare ${name} = …>> or set it from the game."
@@ -216,30 +164,6 @@ public sealed class DialogueSession
             : throw new DialogueException(
                 $"Unknown function '{name}'. Register it with DialogueRunner.RegisterFunction."
             );
-    }
-
-    // Numbers of any type become doubles.
-    private static object ToValue(object value)
-    {
-        return value is bool or string ? value : Convert.ToDouble(value);
-    }
-
-    private static object? ToParameter(object value, Type type, string function)
-    {
-        if (type == typeof(string))
-        {
-            return DialogueExpressionParser.Text(value);
-        }
-
-        if (type == typeof(bool))
-        {
-            return DialogueExpressionParser.Bool(value);
-        }
-
-        var number = DialogueExpressionParser.Number(value);
-        return type == typeof(double) || type == typeof(float) || number == Math.Floor(number)
-            ? Convert.ChangeType(number, type)
-            : throw new DialogueException($"{function}() needs a whole number, not {number}.");
     }
 
     private void Run()
@@ -335,10 +259,13 @@ public sealed class DialogueSession
                     break;
                 }
 
-                if (current is not null && ToValue(current).GetType() != value.GetType())
+                if (
+                    current is not null
+                    && DialogueValue.ToValue(current).GetType() != value.GetType()
+                )
                 {
                     throw new DialogueException(
-                        $"${statement.Name} holds {DialogueExpressionParser.Describe(current)}; it can't be set to {DialogueExpressionParser.Describe(value)}."
+                        $"${statement.Name} holds {DialogueValue.Describe(current)}; it can't be set to {DialogueValue.Describe(value)}."
                     );
                 }
 
@@ -367,7 +294,7 @@ public sealed class DialogueSession
     private bool IsTrue(DialogueStatement statement)
     {
         _line = statement.Line;
-        return statement.Value is null || DialogueExpressionParser.Bool(statement.Value(this));
+        return statement.Value is null || DialogueValue.Bool(statement.Value(this));
     }
 
     // The translation when the line's #line: id has one, else the script's text.

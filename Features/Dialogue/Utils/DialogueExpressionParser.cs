@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Ouranos.Foundry.Features.Dialogue.Types;
+using static Ouranos.Foundry.Features.Dialogue.Utils.DialogueValue;
 
 namespace Ouranos.Foundry.Features.Dialogue.Utils;
 
@@ -135,43 +136,6 @@ internal sealed partial class DialogueExpressionParser
     public static string Unescape(string text)
     {
         return EscapePattern().Replace(text, "$1");
-    }
-
-    public static double Number(object value)
-    {
-        return value as double? ?? throw Mismatch("a number", value);
-    }
-
-    public static bool Bool(object value)
-    {
-        return value as bool? ?? throw Mismatch("a bool", value);
-    }
-
-    /// <summary>The value as interpolation shows it: 3, 2.5, true, hello.</summary>
-    public static string Text(object value)
-    {
-        return value switch
-        {
-            double number => number.ToString(CultureInfo.InvariantCulture),
-            bool flag => flag ? "true" : "false",
-            _ => value.ToString() ?? "",
-        };
-    }
-
-    /// <summary>A short description for error messages, e.g. <c>the string "abc"</c>.</summary>
-    public static string Describe(object value)
-    {
-        return value switch
-        {
-            double => $"the number {Text(value)}",
-            bool => $"the bool {Text(value)}",
-            _ => $"the string \"{value}\"",
-        };
-    }
-
-    private static DialogueException Mismatch(string expected, object value)
-    {
-        return new DialogueException($"Expected {expected}, got {Describe(value)}.");
     }
 
     private Func<DialogueSession, object> ParseBinary(int level)
