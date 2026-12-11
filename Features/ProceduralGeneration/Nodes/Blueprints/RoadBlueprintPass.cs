@@ -34,74 +34,25 @@ public partial class RoadBlueprintPass : BlueprintPass
         }
 
         var genConfig = ctx.Definitions.Generation;
-        var roadCount = ConnectIntraRegionRoads(worldState, rng, config, genConfig);
-        var hubRoadTypeId = ctx.Definitions.GetRoadType(config.HubRoadTypeId).Id;
-        roadCount += ConnectInterRegionRoads(worldState, rng, hubRoadTypeId, genConfig);
-
-        ctx.Log($"Placed {roadCount} roads connecting {worldState.Cities.Count} cities.");
-    }
-
-    private static int ConnectIntraRegionRoads(
-        WorldState worldState,
-        SeededRng rng,
-        ProceduralGenerationConfig config,
-        GenerationConfig genConfig
-    )
-    {
         var roadCount = 0;
-
         foreach (var region in worldState.Regions)
         {
-            var regionCities = CitiesOf(region, worldState);
-            if (regionCities.Count < 2)
-            {
-                continue;
-            }
-
-            var mstRoads = BuildMinimumSpanningTree(
-                regionCities,
-                rng,
-                genConfig,
-                config.DefaultRoadTypeId
-            );
-            foreach (var road in mstRoads)
+            var cities = CitiesOf(region, worldState);
+            foreach (var road in ConnectByMst(cities, rng, genConfig, config.DefaultRoadTypeId))
             {
                 worldState.Roads.Add(road);
                 region.RoadIds.Add(road.Id);
-
-                if (worldState.CityById.TryGetValue(road.SourceCityId, out var source))
-                {
-                    source.RoadIds.Add(road.Id);
-                }
-
-                if (worldState.CityById.TryGetValue(road.TargetCityId, out var target))
-                {
-                    target.RoadIds.Add(road.Id);
-                }
-
                 roadCount++;
             }
         }
 
-        return roadCount;
-    }
+        var hubRoadTypeId = ctx.Definitions.GetRoadType(config.HubRoadTypeId).Id;
+        var hubs = CollectRegionalHubs(worldState, rng);
+        var hubRoads = ConnectByMst(hubs, rng, genConfig, hubRoadTypeId);
+        worldState.Roads.AddRange(hubRoads);
+        roadCount += hubRoads.Count;
 
-    private static int ConnectInterRegionRoads(
-        WorldState worldState,
-        SeededRng rng,
-        string hubRoadTypeId,
-        GenerationConfig genConfig
-    )
-    {
-        var roadCount = 0;
-        var hubRoads = ConnectRegionalHubs(worldState, rng, hubRoadTypeId, genConfig);
-        foreach (var road in hubRoads)
-        {
-            worldState.Roads.Add(road);
-            roadCount++;
-        }
-
-        return roadCount;
+        ctx.Log($"Placed {roadCount} roads connecting {worldState.Cities.Count} cities.");
     }
 
     private static List<City> CitiesOf(Region region, WorldState world)
@@ -112,7 +63,9 @@ public partial class RoadBlueprintPass : BlueprintPass
         ];
     }
 
-    private static List<Road> BuildMinimumSpanningTree(
+    // Joins the cities with a minimum spanning tree of roads (none for fewer than two
+    // cities) and records each road on the two cities it joins.
+    private static List<Road> ConnectByMst(
         List<City> cities,
         SeededRng rng,
         GenerationConfig config,
@@ -124,8 +77,12 @@ public partial class RoadBlueprintPass : BlueprintPass
         edges.Sort((a, b) => a.Distance.CompareTo(b.Distance));
 
         RunKruskalMst(edges, cities.Count, (from, to) =>
-            roads.Add(CreateRoad(rng, cities[from], cities[to], config, roadTypeId))
-        );
+        {
+            var road = CreateRoad(rng, cities[from], cities[to], config, roadTypeId);
+            roads.Add(road);
+            cities[from].RoadIds.Add(road.Id);
+            cities[to].RoadIds.Add(road.Id);
+        });
 
         return roads;
     }
@@ -171,45 +128,6 @@ public partial class RoadBlueprintPass : BlueprintPass
                 onEdgeSelected(from, to);
             }
         }
-    }
-
-    private static List<Road> ConnectRegionalHubs(
-        WorldState world,
-        SeededRng rng,
-        string hubRoadTypeId,
-        GenerationConfig genConfig
-    )
-    {
-        var roads = new List<Road>();
-
-        var hubs = CollectRegionalHubs(world, rng);
-
-        if (hubs.Count < 2)
-        {
-            return roads;
-        }
-
-        var edges = BuildEdges(hubs);
-
-        edges.Sort((a, b) => a.Distance.CompareTo(b.Distance));
-
-        RunKruskalMst(edges, hubs.Count, (from, to) =>
-        {
-            var road = CreateRoad(rng, hubs[from], hubs[to], genConfig, hubRoadTypeId);
-            roads.Add(road);
-
-            if (world.CityById.TryGetValue(hubs[from].Id, out var sourceCity))
-            {
-                sourceCity.RoadIds.Add(road.Id);
-            }
-
-            if (world.CityById.TryGetValue(hubs[to].Id, out var targetCity))
-            {
-                targetCity.RoadIds.Add(road.Id);
-            }
-        });
-
-        return roads;
     }
 
     private static List<City> CollectRegionalHubs(WorldState world, SeededRng rng)
