@@ -106,18 +106,19 @@ stats.RemoveModifiersFrom(sword);   // on unequip
 var damage = stats.GetValue("strength") * 2;
 ```
 
-To drive another feature, read the stat and react to `StatChanged`. For example, max health:
+To drive another feature, read the stat and react to `StatChanged`:
 
 ```csharp
-health.MaxHealthProvider = () => stats.GetValue("max_health");
-stats.StatChanged += (id, _, _) =>
+stats.StatChanged += (id, _, newValue) =>
 {
-    if (id == "max_health")
+    if (id == "move_speed")
     {
-        health.RefreshMaxHealth();
+        controller.SetSpeed(newValue);
     }
 };
 ```
+
+Max health needs no code: assign the block to `HealthComponent.Stats` (see `Features/Health/README.md`).
 
 ### Evaluation order
 

@@ -2,6 +2,7 @@
 
 using System;
 using Godot;
+using Ouranos.Foundry.Core.Nodes;
 using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Core.Utils;
@@ -28,7 +29,20 @@ public partial class HealthComponent : Node, ISaveable
     public float StartingHealth { get; private set; } = -1f;
 
     /// <summary>
-    /// If assigned, called every time MaxHealth is read. If null, falls back to BaseMaxHealth.
+    /// A stat block whose <c>MaxHealthStat</c> is the max health, instead of
+    /// <c>BaseMaxHealth</c>: the entity spawns at full stat-derived health, and the component
+    /// follows the stat as gear and effects change it. Health above a lowered max is clamped
+    /// at the end of the frame.
+    /// </summary>
+    [Export]
+    public StatBlock? Stats { get; private set; }
+
+    [Export]
+    public StringName MaxHealthStat { get; private set; } = "max_health";
+
+    /// <summary>
+    /// If assigned, called every time MaxHealth is read, ahead of <c>Stats</c> and
+    /// <c>BaseMaxHealth</c>. Call <c>RefreshMaxHealth</c> when what it reads changes.
     /// </summary>
     public Func<float>? MaxHealthProvider { get; set; }
 
@@ -38,9 +52,13 @@ public partial class HealthComponent : Node, ISaveable
     [Export]
     public bool AllowRevival { get; private set; }
 
-    public float MaxHealth => MaxHealthProvider?.Invoke() ?? BaseMaxHealth;
+    public float MaxHealth => MaxHealthProvider?.Invoke() ?? StatMaxHealth ?? BaseMaxHealth;
+
+    private float? StatMaxHealth =>
+        Stats is not null && Stats.HasStat(MaxHealthStat) ? Stats.GetValue(MaxHealthStat) : null;
 
     private float _currentHealth;
+    private bool _isClampQueued;
 
     // isDead is ALWAYS derived: _currentHealth <= 0.0f. Never stored independently.
 
@@ -78,9 +96,29 @@ public partial class HealthComponent : Node, ISaveable
     [Signal]
     public delegate void HealthRestoredEventHandler();
 
+    public override void _EnterTree()
+    {
+        Stats?.StatChanged += OnStatChanged;
+    }
+
+    public override void _ExitTree()
+    {
+        if (Stats is not null && IsInstanceValid(Stats))
+        {
+            Stats.StatChanged -= OnStatChanged;
+        }
+    }
+
     public override void _Ready()
     {
         base._Ready();
+
+        if (Stats is not null && StatMaxHealth is null)
+        {
+            GD.PushError(
+                $"HealthComponent '{Name}': Stats has no '{MaxHealthStat}' stat; using BaseMaxHealth."
+            );
+        }
 
         if (StartingHealth < 0f)
         {
@@ -257,9 +295,39 @@ public partial class HealthComponent : Node, ISaveable
 
         var health = Mathf.Max(saved.As<float>(), 0f);
 
-        // Whatever a provider reads (stats, equipment) may not be loaded yet, so its max
-        // can't be trusted here. RefreshMaxHealth clamps once it is.
-        Assign(MaxHealthProvider is null ? Mathf.Min(health, MaxHealth) : health);
+        // Whatever a provider or stat block reads (equipment, effects) may not be loaded
+        // yet, so its max can't be trusted here. RefreshMaxHealth clamps once it is, as does
+        // the end of a frame in which the stat changed.
+        var isMaxFixed = MaxHealthProvider is null && StatMaxHealth is null;
+        Assign(isMaxFixed ? Mathf.Min(health, MaxHealth) : health);
+    }
+
+    private void OnStatChanged(StringName statId, float oldValue, float newValue)
+    {
+        if (statId != MaxHealthStat || MaxHealthProvider is not null)
+        {
+            return;
+        }
+
+        EmitSignal(SignalName.MaxHealthChanged, MaxHealth);
+        EmitSignal(SignalName.HealthChanged, _currentHealth, MaxHealth);
+
+        // Health above the new max is clamped at the end of the frame, not here: a load, or
+        // a swap of gear, lowers the stat on its way to a value that may be higher again.
+        if (!_isClampQueued)
+        {
+            _isClampQueued = true;
+            CallDeferred(MethodName.ClampToMaxHealth);
+        }
+    }
+
+    private void ClampToMaxHealth()
+    {
+        _isClampQueued = false;
+        if (_currentHealth > MaxHealth)
+        {
+            RefreshMaxHealth();
+        }
     }
 
     private float Decrease(float amount, GodotObject? source, DamageTypeDefinition? damageType)
