@@ -25,7 +25,7 @@ namespace Ouranos.Foundry.Core.Types;
 public static class DebugCommands
 {
     private static readonly object Gate = new();
-    private static readonly List<Command> Registered = [];
+    private static readonly List<DebugCommand> Registered = [];
     private static readonly Dictionary<string, Toggle> Toggles = new(
         StringComparer.OrdinalIgnoreCase
     );
@@ -59,7 +59,7 @@ public static class DebugCommands
     public static IDisposable Register(string name, string description, Delegate handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return Add(new MethodCommand(name, description, handler.Method, handler.Target), null);
+        return Add(new MethodDebugCommand(name, description, handler.Method, handler.Target), null);
     }
 
     /// <summary>
@@ -76,7 +76,10 @@ public static class DebugCommands
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(handler);
-        return Add(new MethodCommand(name, description, handler.Method, handler.Target), owner);
+        return Add(
+            new MethodDebugCommand(name, description, handler.Method, handler.Target),
+            owner
+        );
     }
 
     /// <summary>
@@ -87,7 +90,7 @@ public static class DebugCommands
     /// </summary>
     public static IDisposable Register(string name, string description, Callable handler)
     {
-        return Add(new CallableCommand(name, description, handler), handler.Target as Node);
+        return Add(new CallableDebugCommand(name, description, handler), handler.Target as Node);
     }
 
     /// <summary>
@@ -107,7 +110,7 @@ public static class DebugCommands
     )
     {
         ArgumentNullException.ThrowIfNull(apply);
-        ValidateName(name);
+        DebugCommand.ValidateName(name);
 
         Toggle? toggle;
         var member = new ToggleMember(apply);
@@ -153,7 +156,7 @@ public static class DebugCommands
             {
                 if (method.GetCustomAttribute<DebugCommandAttribute>() is { } attribute)
                 {
-                    var command = new MethodCommand(
+                    var command = new MethodDebugCommand(
                         attribute.Name,
                         attribute.Description,
                         method,
@@ -188,7 +191,7 @@ public static class DebugCommands
         var name = parts[0];
         if (Find(name) is not { } command)
         {
-            var suggestion = Suggest(name);
+            var suggestion = NameSuggestion.Closest(name, Commands.Select(command => command.Name));
             return DebugCommandResult.Error(
                 suggestion is null
                     ? $"Unknown command '{name}'. Type 'help' for a list."
@@ -250,7 +253,7 @@ public static class DebugCommands
         return part.Any(char.IsWhiteSpace) || part.Length == 0 ? $"\"{part}\"" : part;
     }
 
-    private static Registration Add(Command command, Node? owner)
+    private static OwnedRegistration Add(DebugCommand command, Node? owner)
     {
         lock (Gate)
         {
@@ -262,7 +265,7 @@ public static class DebugCommands
         return command.Registration;
     }
 
-    private static void Remove(Command command)
+    private static void Remove(DebugCommand command)
     {
         lock (Gate)
         {
@@ -282,7 +285,7 @@ public static class DebugCommands
         }
     }
 
-    private static List<Command> Snapshot()
+    private static List<DebugCommand> Snapshot()
     {
         lock (Gate)
         {
@@ -290,87 +293,12 @@ public static class DebugCommands
         }
     }
 
-    private static Command? Find(string name)
+    private static DebugCommand? Find(string name)
     {
         return Snapshot()
             .LastOrDefault(command =>
                 string.Equals(command.Name, name, StringComparison.OrdinalIgnoreCase)
             );
-    }
-
-    // The closest name by edit distance, counting a prefix (spa → spawn) or an abbreviation
-    // (dmg → damage) as close.
-    private static string? Suggest(string name)
-    {
-        string? best = null;
-        var bestDistance = int.MaxValue;
-        foreach (var candidate in Commands.Select(command => command.Name))
-        {
-            var distance = Distance(name.ToLowerInvariant(), candidate.ToLowerInvariant());
-            if (candidate.StartsWith(name, StringComparison.OrdinalIgnoreCase))
-            {
-                distance = Math.Min(distance, 1);
-            }
-            else if (name.Length > 1 && IsAbbreviation(name, candidate))
-            {
-                distance = Math.Min(distance, 2);
-            }
-
-            if (distance < bestDistance)
-            {
-                best = candidate;
-                bestDistance = distance;
-            }
-        }
-
-        return bestDistance <= Math.Max(2, name.Length / 3) ? best : null;
-    }
-
-    // Whether every character of name appears in candidate, in order, starting with the first.
-    private static bool IsAbbreviation(string name, string candidate)
-    {
-        if (char.ToLowerInvariant(name[0]) != char.ToLowerInvariant(candidate[0]))
-        {
-            return false;
-        }
-
-        var next = 0;
-        foreach (var c in candidate)
-        {
-            if (next < name.Length && char.ToLowerInvariant(c) == char.ToLowerInvariant(name[next]))
-            {
-                next++;
-            }
-        }
-
-        return next == name.Length;
-    }
-
-    private static int Distance(string a, string b)
-    {
-        var previous = new int[b.Length + 1];
-        var current = new int[b.Length + 1];
-        for (var j = 0; j <= b.Length; j++)
-        {
-            previous[j] = j;
-        }
-
-        for (var i = 1; i <= a.Length; i++)
-        {
-            current[0] = i;
-            for (var j = 1; j <= b.Length; j++)
-            {
-                var cost = a[i - 1] == b[j - 1] ? 0 : 1;
-                current[j] = Math.Min(
-                    Math.Min(current[j - 1] + 1, previous[j] + 1),
-                    previous[j - 1] + cost
-                );
-            }
-
-            (previous, current) = (current, previous);
-        }
-
-        return previous[b.Length];
     }
 
     private static IEnumerable<Type> LoadableTypes(Assembly assembly)
@@ -385,68 +313,6 @@ public static class DebugCommands
         }
     }
 
-    private static void ValidateName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsWhiteSpace))
-        {
-            throw new ArgumentException(
-                $"'{name}' is not a valid command name: use one word.",
-                nameof(name)
-            );
-        }
-    }
-
-    // Disposal plus the two automatic ends: the owner exiting the tree, and the owner or the
-    // handler's Godot object being freed.
-    private class Registration : IDisposable
-    {
-        private Node? _owner;
-        private GodotObject? _target;
-        private Callable _onOwnerExiting;
-        private Action? _remove;
-        private bool _disposed;
-
-        public bool IsLive =>
-            !_disposed
-            && (_owner is null || GodotObject.IsInstanceValid(_owner))
-            && (_target is null || GodotObject.IsInstanceValid(_target));
-
-        public void Watch(Node? owner, GodotObject? target, Action remove)
-        {
-            _owner = owner;
-            _target = target;
-            _remove = remove;
-            if (owner is not null)
-            {
-                _onOwnerExiting = Callable.From(Dispose);
-                owner.Connect(
-                    Node.SignalName.TreeExiting,
-                    _onOwnerExiting,
-                    (uint)GodotObject.ConnectFlags.OneShot
-                );
-            }
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            _remove?.Invoke();
-            if (
-                _owner is not null
-                && GodotObject.IsInstanceValid(_owner)
-                && _owner.IsConnected(Node.SignalName.TreeExiting, _onOwnerExiting)
-            )
-            {
-                _owner.Disconnect(Node.SignalName.TreeExiting, _onOwnerExiting);
-            }
-        }
-    }
-
     private sealed class Group(List<IDisposable> registrations) : IDisposable
     {
         public void Dispose()
@@ -458,216 +324,7 @@ public static class DebugCommands
         }
     }
 
-    private abstract class Command(string name, string description)
-    {
-        public string Name { get; } = ValidName(name);
-
-        public string Description { get; set; } = description;
-
-        public Registration Registration { get; } = new();
-
-        public virtual bool IsLive => Registration.IsLive;
-
-        public virtual GodotObject? Target => null;
-
-        public abstract string Usage { get; }
-
-        public abstract DebugCommandResult Invoke(IReadOnlyList<string> args);
-
-        public virtual IEnumerable<string> Candidates(int argumentIndex)
-        {
-            return [];
-        }
-
-        private static string ValidName(string name)
-        {
-            ValidateName(name);
-            return name;
-        }
-    }
-
-    private sealed class MethodCommand : Command
-    {
-        private readonly MethodInfo _method;
-        private readonly object? _target;
-        private readonly ParameterInfo[] _parameters;
-        private readonly bool _hasParams;
-
-        public MethodCommand(string name, string description, MethodInfo method, object? target)
-            : base(name, description)
-        {
-            _method = method;
-            _target = target;
-            _parameters = method.GetParameters();
-            _hasParams =
-                _parameters.Length > 0 && _parameters[^1].IsDefined(typeof(ParamArrayAttribute));
-            Usage = string.Join(' ', [Name, .. _parameters.Select(DescribeParameter)]);
-        }
-
-        public override GodotObject? Target => _target as GodotObject;
-
-        public override string Usage { get; }
-
-        public override DebugCommandResult Invoke(IReadOnlyList<string> args)
-        {
-            var fixedCount = _hasParams ? _parameters.Length - 1 : _parameters.Length;
-            var required = _parameters.Take(fixedCount).Count(p => !p.IsOptional);
-            if (args.Count < required || (!_hasParams && args.Count > fixedCount))
-            {
-                return DebugCommandResult.Error($"Usage: {Usage}");
-            }
-
-            var values = new object?[_parameters.Length];
-            for (var i = 0; i < fixedCount; i++)
-            {
-                var parameter = _parameters[i];
-                if (i >= args.Count)
-                {
-                    values[i] = parameter.HasDefaultValue
-                        ? parameter.DefaultValue
-                        : Missing(parameter);
-                }
-                else if (
-                    !TryConvert(
-                        args[i],
-                        parameter,
-                        parameter.ParameterType,
-                        out values[i],
-                        out var error
-                    )
-                )
-                {
-                    return error;
-                }
-            }
-
-            if (_hasParams)
-            {
-                var parameter = _parameters[^1];
-                var elementType = parameter.ParameterType.GetElementType() ?? typeof(object);
-                var rest = args.Skip(fixedCount).ToList();
-                var array = Array.CreateInstance(elementType, rest.Count);
-                for (var i = 0; i < rest.Count; i++)
-                {
-                    if (!TryConvert(rest[i], parameter, elementType, out var value, out var error))
-                    {
-                        return error;
-                    }
-
-                    array.SetValue(value, i);
-                }
-
-                values[^1] = array;
-            }
-
-            var result = _method.Invoke(_target, values);
-            return DebugCommandResult.Ok(
-                _method.ReturnType == typeof(void) ? "" : DebugArguments.Format(result)
-            );
-        }
-
-        public override IEnumerable<string> Candidates(int argumentIndex)
-        {
-            var parameter =
-                argumentIndex < _parameters.Length ? _parameters[argumentIndex]
-                : _hasParams ? _parameters[^1]
-                : null;
-            var type = parameter?.ParameterType;
-            if (type is not null && type.IsArray && _hasParams && parameter == _parameters[^1])
-            {
-                type = type.GetElementType();
-            }
-
-            type = type is null ? null : Nullable.GetUnderlyingType(type) ?? type;
-            if (type == typeof(bool))
-            {
-                return ["off", "on"];
-            }
-
-            return type is { IsEnum: true }
-                ? Enum.GetNames(type).Select(n => n.ToLowerInvariant())
-                : [];
-        }
-
-        private bool TryConvert(
-            string text,
-            ParameterInfo parameter,
-            Type type,
-            out object? value,
-            out DebugCommandResult error
-        )
-        {
-            error = DebugCommandResult.Ok();
-            if (DebugArguments.TryConvert(text, type, out value))
-            {
-                return true;
-            }
-
-            error = DebugCommandResult.Error(
-                $"'{text}' is not valid for {parameter.Name} ({DebugArguments.DescribeType(type)}). Usage: {Usage}"
-            );
-            return false;
-        }
-
-        private static object? Missing(ParameterInfo parameter)
-        {
-            return parameter.ParameterType.IsValueType
-                ? Activator.CreateInstance(parameter.ParameterType)
-                : null;
-        }
-
-        private string DescribeParameter(ParameterInfo parameter)
-        {
-            var name = parameter.Name ?? "arg";
-            if (_hasParams && parameter == _parameters[^1])
-            {
-                return $"[{name}...]";
-            }
-
-            return parameter.IsOptional ? $"[{name}]" : $"<{name}>";
-        }
-    }
-
-    private sealed class CallableCommand(string name, string description, Callable callable)
-        : Command(name, description)
-    {
-        public override GodotObject? Target => callable.Target;
-
-        public override string Usage => $"{Name} [args...]";
-
-        public override DebugCommandResult Invoke(IReadOnlyList<string> args)
-        {
-            var result = callable.Call([.. args.Select(ToVariant)]);
-            return DebugCommandResult.Ok(
-                result.VariantType == Variant.Type.Nil ? "" : result.ToString()
-            );
-        }
-
-        private static Variant ToVariant(string text)
-        {
-            if (
-                DebugArguments.TryConvert(text, typeof(long), out var value)
-                && value is long integer
-            )
-            {
-                return integer;
-            }
-
-            if (DebugArguments.TryConvert(text, typeof(double), out value) && value is double real)
-            {
-                return real;
-            }
-
-            return text.ToLowerInvariant() switch
-            {
-                "true" => true,
-                "false" => false,
-                _ => text,
-            };
-        }
-    }
-
-    private sealed class ToggleMember(Action<bool> apply) : Registration
+    private sealed class ToggleMember(Action<bool> apply) : OwnedRegistration
     {
         public Action<bool> Apply { get; } = apply;
     }
@@ -690,7 +347,7 @@ public static class DebugCommands
         public ToggleCommand Command { get; }
     }
 
-    private sealed class ToggleCommand(Toggle toggle) : Command(toggle.Name, "")
+    private sealed class ToggleCommand(Toggle toggle) : DebugCommand(toggle.Name, "")
     {
         public override bool IsLive
         {
