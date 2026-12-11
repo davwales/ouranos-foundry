@@ -5,68 +5,67 @@ using Ouranos.Foundry.Features.Health.Utils;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
 
+/// <summary>
+/// An over-head health bar that appears when its target is hurt and fades out again. It
+/// is two unshaded quads centred on this node, so a crowd of them costs no viewports.
+/// </summary>
 [GlobalClass]
 [Icon("res://addons/ouranos_foundry/Assets/icons/foundry_node.svg")]
 public partial class FloatingHealthBar3D : Node3D
 {
     [Export]
+    public HealthComponent? Target { get; private set; }
+
+    /// <summary>
+    /// How long the bar stays after a hit before it fades. 0: no fading; it shows whenever
+    /// health is below the maximum.
+    /// </summary>
+    [Export(PropertyHint.Range, "0,10,0.01,or_greater,suffix:s")]
     public float DisplayDuration { get; private set; } = 2.0f;
 
+    [Export(PropertyHint.Range, "0,5,0.01,or_greater,suffix:s")]
+    public float FadeDuration { get; private set; } = 0.5f;
+
+    /// <summary>In pixels, like a <c>Sprite3D</c>: multiplied by <c>PixelSize</c> for metres.</summary>
     [Export]
     public Vector2 BarSize { get; private set; } = new(64, 8);
 
-    [Export]
-    public Color FullColor { get; private set; } = Colors.Red;
+    [Export(PropertyHint.Range, "0.0001,1,0.0001,or_greater,suffix:m")]
+    public float PixelSize { get; private set; } = 0.01f;
 
     [Export]
-    public Color EmptyColor { get; private set; } = new(0.2f, 0.2f, 0.2f, 1f);
+    public Color FillColor { get; private set; } = Colors.Red;
 
+    [Export]
+    public Color BackgroundColor { get; private set; } = new(0.2f, 0.2f, 0.2f);
+
+    /// <summary>Turns the bar to face the camera.</summary>
     [Export]
     public bool Billboard { get; private set; } = true;
 
+    /// <summary>Draws the bar over everything, so walls and the target itself never hide it.</summary>
     [Export]
-    public HealthComponent? Target { get; private set; }
+    public bool NoDepthTest { get; private set; }
 
-    private Tween? _fadeTween;
-    private SubViewport? _viewport;
-    private ColorRect? _background;
-    private ColorRect? _fillBar;
-    private Sprite3D? _sprite;
-    private double _lastDamageTime;
     private readonly HealthMonitorConnection _connection = new();
+    private readonly RevealTimer _reveal = new();
+    private readonly QuadMesh _fillMesh = new();
+    private StandardMaterial3D? _fillMaterial;
+    private StandardMaterial3D? _backgroundMaterial;
+    private MeshInstance3D? _fill;
+
+    /// <summary>The filled part of the bar, 0 to 1.</summary>
+    public float Fill { get; private set; }
 
     public override void _Ready()
     {
-        _viewport = new SubViewport
-        {
-            Size = new Vector2I((int)BarSize.X, (int)BarSize.Y),
-            TransparentBg = true,
-        };
-        AddChild(_viewport);
+        _backgroundMaterial = CreateMaterial(BackgroundColor, 0);
+        _fillMaterial = CreateMaterial(FillColor, 1);
+        AddQuad(new QuadMesh { Size = BarSize * PixelSize }, _backgroundMaterial);
+        _fill = AddQuad(_fillMesh, _fillMaterial);
 
-        _background = new ColorRect { Color = EmptyColor, Size = BarSize };
-        _viewport.AddChild(_background);
-
-        _fillBar = new ColorRect { Color = FullColor, Size = BarSize };
-        _viewport.AddChild(_fillBar);
-
-        _sprite = new Sprite3D
-        {
-            Billboard = Billboard
-                ? BaseMaterial3D.BillboardModeEnum.Enabled
-                : BaseMaterial3D.BillboardModeEnum.Disabled,
-        };
-
-        AddChild(_sprite);
-
-        Visible = false;
-
-        CallDeferred(nameof(AssignViewportTexture));
-
-        if (Target is not null)
-        {
-            MonitorHealthComponent(Target);
-        }
+        SetProcess(false);
+        MonitorHealthComponent(Target);
     }
 
     public override void _EnterTree()
@@ -78,6 +77,11 @@ public partial class FloatingHealthBar3D : Node3D
         }
     }
 
+    public override void _ExitTree()
+    {
+        _connection.Disconnect();
+    }
+
     /// <summary>
     /// Shows <paramref name="healthNode"/> from now on (null: nothing). It becomes
     /// <c>Target</c>, so the monitor reconnects to it after leaving and re-entering the tree.
@@ -85,107 +89,83 @@ public partial class FloatingHealthBar3D : Node3D
     public void MonitorHealthComponent(HealthComponent? healthNode)
     {
         Target = healthNode;
-        _connection.Monitor(healthNode, OnHealthChanged, OnHealthDecreased, OnMaxHealthChanged);
-
-        var component = _connection.Component;
-        if (component is null)
-        {
-            Visible = false;
-            _fadeTween?.Kill();
-            _fadeTween = null;
-            return;
-        }
-
-        UpdateFill(component.CurrentHealth, component.MaxHealth);
+        Reveal(0f);
+        _connection.Monitor(healthNode, OnHealthChanged, OnHealthDecreased);
     }
 
     public override void _Process(double delta)
     {
-        if (!Visible || _fadeTween is not null)
-        {
-            return;
-        }
-
-        double currentTime = Time.GetTicksMsec() / 1000.0;
-        if (currentTime - _lastDamageTime > DisplayDuration)
-        {
-            StartFade();
-        }
-    }
-
-    public override void _ExitTree()
-    {
-        _fadeTween?.Kill();
-        _fadeTween = null;
-
-        _connection.Disconnect();
-    }
-
-    private void AssignViewportTexture()
-    {
-        if (_sprite is not null && _viewport is not null)
-        {
-            _sprite.Texture = _viewport.GetTexture();
-        }
+        Reveal(_reveal.Advance(delta));
     }
 
     private void OnHealthChanged(float current, float max)
     {
-        UpdateFill(current, max);
+        Fill = max > 0f ? Mathf.Clamp(current / max, 0f, 1f) : 0f;
+
+        // The fill quad shrinks towards the bar's left edge, a hair in front of the background.
+        var size = BarSize * PixelSize;
+        _fillMesh.Size = new Vector2(size.X * Fill, size.Y);
+        _fillMesh.CenterOffset = new Vector3(size.X * (Fill - 1f) / 2f, 0f, 0.001f);
+        _fill?.Visible = Fill > 0f;
+
+        if (DisplayDuration <= 0f)
+        {
+            Reveal(current < max ? 1f : 0f);
+        }
     }
 
     private void OnHealthDecreased(float amount, float current)
     {
-        if (_sprite is not null)
+        if (DisplayDuration > 0f)
         {
-            _sprite.Modulate = Colors.White;
+            _reveal.Start(DisplayDuration, FadeDuration);
+            Reveal(1f);
         }
-
-        Visible = true;
-        UpdateFill(current, _connection.Component?.MaxHealth ?? 0f);
-        _lastDamageTime = Time.GetTicksMsec() / 1000.0;
-
-        _fadeTween?.Kill();
-        _fadeTween = null;
     }
 
-    private void OnMaxHealthChanged(float max)
+    // Shown at this opacity; 0 hides the bar. Processes only while a fade is on its way.
+    private void Reveal(float alpha)
     {
-        var component = _connection.Component;
-        if (component is null)
+        Visible = alpha > 0f;
+        _fillMaterial?.AlbedoColor = FillColor with { A = FillColor.A * alpha };
+        _backgroundMaterial?.AlbedoColor = BackgroundColor with { A = BackgroundColor.A * alpha };
+        if (!Visible)
         {
-            return;
+            _reveal.Stop();
         }
 
-        UpdateFill(component.CurrentHealth, max);
+        SetProcess(_reveal.IsRunning);
     }
 
-    private void UpdateFill(float current, float max)
+    private StandardMaterial3D CreateMaterial(Color color, int renderPriority)
     {
-        float fill = max > 0f ? current / max : 0f;
-        _fillBar?.Size = new Vector2(BarSize.X * fill, BarSize.Y);
-    }
-
-    private void StartFade()
-    {
-        if (_sprite is null)
+        return new StandardMaterial3D
         {
-            return;
-        }
-
-        _fadeTween = CreateTween();
-        _fadeTween.TweenProperty(_sprite, "modulate:a", 0f, 0.5f);
-        _fadeTween.Finished += OnFadeTweenFinished;
+            AlbedoColor = color,
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            BillboardMode = Billboard
+                ? BaseMaterial3D.BillboardModeEnum.Enabled
+                : BaseMaterial3D.BillboardModeEnum.Disabled,
+            BillboardKeepScale = true,
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            NoDepthTest = NoDepthTest,
+            RenderPriority = renderPriority,
+        };
     }
 
-    private void OnFadeTweenFinished()
+    private MeshInstance3D AddQuad(QuadMesh mesh, Material material)
     {
-        Visible = false;
-        if (_sprite is not null)
+        var quad = new MeshInstance3D
         {
-            _sprite.Modulate = Colors.White;
-        }
+            Mesh = mesh,
+            MaterialOverride = material,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
 
-        _fadeTween = null;
+            // A billboard turns away from the flat bounds it is culled by.
+            ExtraCullMargin = Billboard ? BarSize.X * PixelSize : 0f,
+        };
+        AddChild(quad);
+        return quad;
     }
 }

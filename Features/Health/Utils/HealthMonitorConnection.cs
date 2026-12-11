@@ -6,76 +6,71 @@ using Ouranos.Foundry.Features.Health.Nodes;
 
 namespace Ouranos.Foundry.Features.Health.Utils;
 
-internal sealed class HealthMonitorConnection
+/// <summary>
+/// The subscription bookkeeping of a health monitor: the built-in bars and hearts use it,
+/// and so can your own UI. <c>Monitor</c> switches to a component and reports its health
+/// straight away; <c>Disconnect</c> (in <c>_ExitTree</c>) lets go of it.
+/// </summary>
+public sealed class HealthMonitorConnection
 {
-    private HealthComponent? _component;
     private HealthComponent.HealthChangedEventHandler? _healthChangedHandler;
     private HealthComponent.HealthDecreasedEventHandler? _healthDecreasedHandler;
-    private HealthComponent.MaxHealthChangedEventHandler? _maxHealthChangedHandler;
 
-    public HealthComponent? Component => _component;
+    /// <summary>The monitored component, or null.</summary>
+    public HealthComponent? Component { get; private set; }
 
+    /// <summary>
+    /// Monitors <paramref name="component"/> instead of the current one (null: nothing).
+    /// <paramref name="onHealthChanged"/> gets <c>(current, max)</c> now, with <c>(0, 0)</c>
+    /// for null, and on every later change to either. <paramref name="onHealthDecreased"/>
+    /// gets <c>(amount, current)</c> on damage only.
+    /// </summary>
     public void Monitor(
-        HealthComponent? newComponent,
+        HealthComponent? component,
         Action<float, float> onHealthChanged,
-        Action<float, float>? onHealthDecreased = null,
-        Action<float>? onMaxHealthChanged = null
+        Action<float, float>? onHealthDecreased = null
     )
     {
-        if (_component == newComponent)
+        if (Component != component)
         {
-            return;
+            Disconnect();
+            Component = component;
+
+            if (component is not null)
+            {
+                _healthChangedHandler = (current, max) => onHealthChanged(current, max);
+                component.HealthChanged += _healthChangedHandler;
+
+                if (onHealthDecreased is not null)
+                {
+                    _healthDecreasedHandler = (amount, current, _, _) =>
+                        onHealthDecreased(amount, current);
+                    component.HealthDecreased += _healthDecreasedHandler;
+                }
+            }
         }
 
-        Disconnect();
-
-        _component = newComponent;
-
-        if (_component is null)
-        {
-            return;
-        }
-
-        _healthChangedHandler = (current, max) => onHealthChanged(current, max);
-        _component.HealthChanged += _healthChangedHandler;
-
-        if (onHealthDecreased is not null)
-        {
-            _healthDecreasedHandler = (amount, current, _, _) => onHealthDecreased(amount, current);
-            _component.HealthDecreased += _healthDecreasedHandler;
-        }
-
-        if (onMaxHealthChanged is not null)
-        {
-            _maxHealthChangedHandler = max => onMaxHealthChanged(max);
-            _component.MaxHealthChanged += _maxHealthChangedHandler;
-        }
+        onHealthChanged(component?.CurrentHealth ?? 0f, component?.MaxHealth ?? 0f);
     }
 
     public void Disconnect()
     {
         // A freed component took its connections with it.
-        if (_component is not null && GodotObject.IsInstanceValid(_component))
+        if (Component is not null && GodotObject.IsInstanceValid(Component))
         {
             if (_healthChangedHandler is not null)
             {
-                _component.HealthChanged -= _healthChangedHandler;
+                Component.HealthChanged -= _healthChangedHandler;
             }
 
             if (_healthDecreasedHandler is not null)
             {
-                _component.HealthDecreased -= _healthDecreasedHandler;
-            }
-
-            if (_maxHealthChangedHandler is not null)
-            {
-                _component.MaxHealthChanged -= _maxHealthChangedHandler;
+                Component.HealthDecreased -= _healthDecreasedHandler;
             }
         }
 
-        _component = null;
+        Component = null;
         _healthChangedHandler = null;
         _healthDecreasedHandler = null;
-        _maxHealthChangedHandler = null;
     }
 }
