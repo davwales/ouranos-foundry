@@ -20,11 +20,10 @@ public partial class VolumeSlider : HSlider
 
     public VolumeSlider()
     {
-        // Defaults that a scene can override.
+        // Linear bus volume uses a 0–1 range. Minimum width belongs to the scene.
         MinValue = 0;
         MaxValue = 1;
         Step = 0.01;
-        CustomMinimumSize = new Vector2(160, 0);
     }
 
     public override void _Ready()
