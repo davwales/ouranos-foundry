@@ -16,14 +16,31 @@ public partial class VolumeSlider : HSlider
     [Export]
     public StringName Bus { get; private set; } = "Master";
 
+    // What a new HSlider has before any script or scene touches it.
+    private const double GodotMaxValue = 100;
+    private const double GodotStep = 1;
+
     private int _busIndex = -1;
 
     public VolumeSlider()
     {
-        // Linear bus volume uses a 0–1 range. Minimum width belongs to the scene.
-        MinValue = 0;
-        MaxValue = 1;
-        Step = 0.01;
+        // This runs when the script is attached, which is after the scene loader has set the
+        // properties saved above `script`. So a default goes in only where the value is still
+        // Godot's own, and whatever the scene set is kept.
+        if (MaxValue == GodotMaxValue)
+        {
+            MaxValue = 1;
+        }
+
+        if (Step == GodotStep)
+        {
+            Step = 0.01;
+        }
+
+        if (CustomMinimumSize == Vector2.Zero)
+        {
+            CustomMinimumSize = new Vector2(160, 0);
+        }
     }
 
     public override void _Ready()
