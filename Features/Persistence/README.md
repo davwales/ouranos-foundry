@@ -6,7 +6,7 @@ Save slots for any game state. Anything that implements `ISaveable` can be saved
 
 | Type | Kind | Role |
 |------|------|------|
-| `ISaveable` | interface (`Core/Types`) | `SaveKey`, `Save()` → `Dictionary<string, Variant>`, `Load(data)`. It lives in Core, so any feature can implement it without referencing this one. |
+| `ISaveable` | interface (`Core/Types`) | `SaveKey`, `Save()` → `Dictionary<string, Variant>`, `Load(data)`. It lives in Core, so any feature can implement it without referencing this one. In `Load`, `data.GetDictionary<TValue>(key)` (`SaveData`, also in Core) reads a saved sub-dictionary, empty when the key is missing. |
 | `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `SaveAsync(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Capture()`, `Forget(key)`, `ClearData()`. Static `Find(tree)`. |
 | `SaveSlotInfo` | record | A slot's header: `Version`, `SavedAt` (UTC), the `Metadata` passed to `Save`, and `IsBackup`. |
 
