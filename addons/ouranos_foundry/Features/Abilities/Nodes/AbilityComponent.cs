@@ -82,7 +82,7 @@ public partial class AbilityComponent : Node
     public delegate void ChargeStartedEventHandler(AbilityInstance ability);
 
     /// <summary>
-    /// The hold ended without activating: <see cref="CancelCharge(StringName)"/>, a release before
+    /// The hold ended without activating: <see cref="CancelCharge"/>, a release before
     /// <c>MinChargeTime</c>, or the ability was revoked.
     /// </summary>
     [Signal]
@@ -164,7 +164,7 @@ public partial class AbilityComponent : Node
             return false;
         }
 
-        CancelCharge(ability);
+        CancelHold(ability);
         _abilities.Remove(ability);
         EmitSignal(SignalName.AbilityRevoked, ability);
         return true;
@@ -226,8 +226,8 @@ public partial class AbilityComponent : Node
     /// <summary>
     /// Starts holding the ability if <see cref="Activate"/> would be allowed right now;
     /// otherwise emits <c>ActivationFailed</c> and returns false. While held, its
-    /// <c>Charge</c> grows until <see cref="ReleaseCharge(StringName)"/> activates it.
-    /// Returns false, with no signal, if it's already held.
+    /// <c>Charge</c> grows until <see cref="ReleaseCharge"/> activates it. Returns false,
+    /// with no signal, if it's already held.
     /// </summary>
     public bool BeginCharge(StringName id)
     {
@@ -264,7 +264,7 @@ public partial class AbilityComponent : Node
     /// </summary>
     public bool ReleaseCharge(StringName id)
     {
-        return GetAbility(id) is { } ability && ReleaseCharge(ability);
+        return GetAbility(id) is { } ability && ReleaseHold(ability);
     }
 
     /// <summary>
@@ -272,7 +272,7 @@ public partial class AbilityComponent : Node
     /// </summary>
     public bool CancelCharge(StringName id)
     {
-        return GetAbility(id) is { } ability && CancelCharge(ability);
+        return GetAbility(id) is { } ability && CancelHold(ability);
     }
 
     /// <summary>
@@ -282,7 +282,7 @@ public partial class AbilityComponent : Node
     {
         if (GetAbility(id) is { } ability)
         {
-            ResetCooldown(ability);
+            EmitRestored(ability, ability.Tracker.Reset());
         }
     }
 
@@ -291,13 +291,9 @@ public partial class AbilityComponent : Node
     /// </summary>
     public void ResetCooldowns()
     {
-        // Signal handlers may grant or revoke abilities, so iterate a snapshot.
         foreach (var ability in _abilities.ToArray())
         {
-            if (_abilities.Contains(ability))
-            {
-                ResetCooldown(ability);
-            }
+            ResetCooldown(ability.Id);
         }
     }
 
@@ -329,8 +325,7 @@ public partial class AbilityComponent : Node
         // Signal handlers may grant or revoke abilities, so iterate a snapshot.
         foreach (var ability in _abilities.ToArray())
         {
-            // Only a granted ability is held: revoking it cancels the hold.
-            if (ability.IsCharging)
+            if (ability.IsCharging && _abilities.Contains(ability))
             {
                 AdvanceCharge(ability, delta);
             }
@@ -459,7 +454,7 @@ public partial class AbilityComponent : Node
         return true;
     }
 
-    private bool ReleaseCharge(AbilityInstance ability)
+    private bool ReleaseHold(AbilityInstance ability)
     {
         if (!ability.IsCharging)
         {
@@ -484,7 +479,7 @@ public partial class AbilityComponent : Node
         return activated;
     }
 
-    private bool CancelCharge(AbilityInstance ability)
+    private bool CancelHold(AbilityInstance ability)
     {
         if (!ability.IsCharging)
         {
@@ -494,11 +489,6 @@ public partial class AbilityComponent : Node
         ability.ChargeTracker.Reset();
         EmitSignal(SignalName.ChargeCancelled, ability);
         return true;
-    }
-
-    private void ResetCooldown(AbilityInstance ability)
-    {
-        EmitRestored(ability, ability.Tracker.Reset());
     }
 
     private void AdvanceCharge(AbilityInstance ability, double delta)
@@ -520,11 +510,11 @@ public partial class AbilityComponent : Node
             // and one that never paid anything doesn't activate.
             if (mode == ChargeCostMode.Drained && tracker.Time > 0)
             {
-                ReleaseCharge(ability);
+                ReleaseHold(ability);
             }
             else if (mode == ChargeCostMode.Drained)
             {
-                CancelCharge(ability);
+                CancelHold(ability);
             }
 
             return;
