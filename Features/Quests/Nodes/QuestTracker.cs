@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Quests.Resources;
 using Ouranos.Foundry.Features.Quests.Types;
 
@@ -268,10 +269,7 @@ public partial class QuestTracker : Node, ISaveable
             _completed.AddRange(completed.AsStringArray());
         }
 
-        var saved = data.TryGetValue(ActiveKey, out var active)
-            ? active.AsGodotDictionary<string, Variant>()
-            : [];
-        foreach (var (id, progress) in saved)
+        foreach (var (id, progress) in data.GetDictionary<Variant>(ActiveKey))
         {
             if (FindDefinition(id) is not { } definition)
             {
