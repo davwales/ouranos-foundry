@@ -226,28 +226,19 @@ public partial class MusicPlayer : Node
             _order.AddRange(playlist.Tracks.Where(track => track is not null));
             if (playlist.Shuffle)
             {
-                Shuffle(_order, last);
+                _rng.Shuffle(_order);
+
+                // Keeps the previous pass's last track from playing twice in a row.
+                if (_order.Count > 1 && _order[0] == last)
+                {
+                    (_order[0], _order[^1]) = (_order[^1], _order[0]);
+                }
             }
 
             _orderIndex = 0;
         }
 
         return _order.Count > 0 ? _order[_orderIndex++] : null;
-    }
-
-    // Fisher-Yates, then keeps the previous pass's last track from playing twice in a row.
-    private void Shuffle(List<AudioStream> tracks, AudioStream? previous)
-    {
-        for (var i = tracks.Count - 1; i > 0; i--)
-        {
-            var j = _rng.Next(i + 1);
-            (tracks[i], tracks[j]) = (tracks[j], tracks[i]);
-        }
-
-        if (tracks.Count > 1 && tracks[0] == previous)
-        {
-            (tracks[0], tracks[^1]) = (tracks[^1], tracks[0]);
-        }
     }
 
     private sealed class Channel(AudioStreamPlayer player)
