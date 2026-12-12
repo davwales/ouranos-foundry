@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace Ouranos.Foundry.Core.Nodes;
@@ -51,7 +52,7 @@ public partial class StateMachine : Node
             initial = null;
         }
 
-        initial ??= FirstState();
+        initial ??= GetChildren().OfType<State>().FirstOrDefault();
         if (initial is null)
         {
             GD.PushWarning($"StateMachine '{Name}': has no State children.");
@@ -160,19 +161,6 @@ public partial class StateMachine : Node
         CurrentState = next;
         next.EnterState(from);
         EmitSignal(SignalName.StateChanged, from, next.Name);
-    }
-
-    private State? FirstState()
-    {
-        foreach (var child in GetChildren())
-        {
-            if (child is State state)
-            {
-                return state;
-            }
-        }
-
-        return null;
     }
 
     private void RegisterStates()

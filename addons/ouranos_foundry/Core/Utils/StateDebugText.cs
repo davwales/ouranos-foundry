@@ -7,13 +7,17 @@ using Ouranos.Foundry.Core.Types;
 namespace Ouranos.Foundry.Core.Utils;
 
 /// <summary>
-/// What <see cref="StateDebugLabel"/> and <see cref="StateDebugLabel3D"/> share. The two
-/// labels have <c>visible</c> and <c>text</c> by name, not through a base class.
+/// What <see cref="StateDebugLabel"/> and <see cref="StateDebugLabel3D"/> share.
 /// </summary>
 internal sealed class StateDebugText
 {
     /// <summary>The debug command that shows or hides every state label.</summary>
     public const string ToggleName = "state_labels";
+
+    // Label is a CanvasItem and Label3D a Node3D: they have no base class in common, but
+    // both have these properties.
+    private static readonly StringName VisibleProperty = "visible";
+    private static readonly StringName TextProperty = "text";
 
     private readonly StateMachineConnection _connection = new();
 
@@ -25,7 +29,7 @@ internal sealed class StateDebugText
     {
         if (!enabled)
         {
-            label.Set(CanvasItem.PropertyName.Visible, false);
+            label.Set(VisibleProperty, false);
             return;
         }
 
@@ -33,8 +37,8 @@ internal sealed class StateDebugText
             label,
             ToggleName,
             "Show or hide the state machine debug labels.",
-            visible => label.Set(CanvasItem.PropertyName.Visible, visible),
-            label.Get(CanvasItem.PropertyName.Visible).AsBool()
+            visible => label.Set(VisibleProperty, visible),
+            label.Get(VisibleProperty).AsBool()
         );
         if (label.IsNodeReady())
         {
@@ -45,9 +49,7 @@ internal sealed class StateDebugText
     /// <summary>Shows <paramref name="machine"/>'s state on the label from now on.</summary>
     public void Monitor(Node label, StateMachine? machine, string prefix)
     {
-        _connection.Monitor(machine, state =>
-            label.Set(Label.PropertyName.Text, Format(prefix, state))
-        );
+        _connection.Monitor(machine, state => label.Set(TextProperty, Format(prefix, state)));
     }
 
     public void Disconnect()
