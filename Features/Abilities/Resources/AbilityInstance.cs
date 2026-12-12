@@ -14,7 +14,8 @@ namespace Ouranos.Foundry.Features.Abilities.Resources;
 [GlobalClass]
 public partial class AbilityInstance : Resource
 {
-    public AbilityInstance() { }
+    public AbilityInstance()
+        : this(new AbilityDefinition()) { }
 
     internal AbilityInstance(AbilityDefinition definition)
     {
@@ -22,7 +23,7 @@ public partial class AbilityInstance : Resource
         Tracker = new CooldownTracker(definition.Cooldown, definition.MaxCharges);
     }
 
-    public AbilityDefinition Definition { get; } = new();
+    public AbilityDefinition Definition { get; }
 
     public StringName Id => Definition.Id;
 
@@ -69,7 +70,7 @@ public partial class AbilityInstance : Resource
     /// </summary>
     public float Charge => (float)ChargeTracker.Charge;
 
-    internal CooldownTracker Tracker { get; } = new();
+    internal CooldownTracker Tracker { get; }
 
     internal ChargeTracker ChargeTracker { get; } = new();
 }
