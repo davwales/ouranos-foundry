@@ -168,7 +168,10 @@ public partial class SoundPool : Node
             if (!voice.IsPlaying)
             {
                 idle ??= voice;
-                idleOfKind ??= voice.Kind == kind ? voice : null;
+                if (idleOfKind is null && voice.Kind == kind)
+                {
+                    idleOfKind = voice;
+                }
             }
             else if (voice.Cue == cue)
             {
