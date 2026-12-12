@@ -268,10 +268,7 @@ public partial class QuestTracker : Node, ISaveable
             _completed.AddRange(completed.AsStringArray());
         }
 
-        var saved = data.TryGetValue(ActiveKey, out var active)
-            ? active.AsGodotDictionary<string, Variant>()
-            : [];
-        foreach (var (id, progress) in saved)
+        foreach (var (id, progress) in data.GetDictionary<Variant>(ActiveKey))
         {
             if (FindDefinition(id) is not { } definition)
             {

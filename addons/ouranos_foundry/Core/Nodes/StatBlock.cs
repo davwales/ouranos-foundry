@@ -186,12 +186,7 @@ public partial class StatBlock : Node, ISaveable
     /// <summary>Restores base values. Stats missing from the data keep theirs.</summary>
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
-        if (!data.TryGetValue(BaseValuesKey, out var baseValues))
-        {
-            return;
-        }
-
-        foreach (var (id, value) in baseValues.AsGodotDictionary<string, float>())
+        foreach (var (id, value) in data.GetDictionary<float>(BaseValuesKey))
         {
             if (HasStat(id))
             {

@@ -301,23 +301,17 @@ public partial class DialogueRunner : Node, ISaveable
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
         ClearState();
-        if (data.TryGetValue(VariablesKey, out var variables))
+        foreach (var (name, value) in data.GetDictionary<Variant>(VariablesKey))
         {
-            foreach (var (name, value) in variables.AsGodotDictionary())
+            if (FromVariant(value) is { } converted)
             {
-                if (FromVariant(value) is { } converted)
-                {
-                    _session.Variables[name.AsString()] = converted;
-                }
+                _session.Variables[name] = converted;
             }
         }
 
-        if (data.TryGetValue(VisitsKey, out var visits))
+        foreach (var (node, count) in data.GetDictionary<int>(VisitsKey))
         {
-            foreach (var (node, count) in visits.AsGodotDictionary())
-            {
-                _session.Visits[node.AsString()] = count.AsInt32();
-            }
+            _session.Visits[node] = count;
         }
     }
 

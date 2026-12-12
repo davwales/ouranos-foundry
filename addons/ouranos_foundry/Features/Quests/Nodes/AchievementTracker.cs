@@ -161,9 +161,7 @@ public partial class AchievementTracker : Node, ISaveable
     /// </summary>
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
-        var values = data.TryGetValue(ProgressKey, out var saved)
-            ? saved.AsGodotDictionary<string, float>()
-            : [];
+        var values = data.GetDictionary<float>(ProgressKey);
         foreach (var (achievement, progress) in Progress)
         {
             progress.Set(values.GetValueOrDefault(achievement.Id));

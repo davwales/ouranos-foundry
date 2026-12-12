@@ -195,12 +195,7 @@ public partial class AbilityLoadout : Node, ISaveable
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
         Loadout.Clear();
-        if (!data.TryGetValue(SlotsKey, out var slots))
-        {
-            return;
-        }
-
-        foreach (var (slot, id) in slots.AsGodotDictionary<string, string>())
+        foreach (var (slot, id) in data.GetDictionary<string>(SlotsKey))
         {
             Loadout.Equip(slot, id);
         }
