@@ -188,4 +188,25 @@ public class AudioManagerTests
 
         manager.Free();
     }
+
+    [TestCase]
+    public void Load_WhenTheSaveHasNoMutes_StillRestoresTheVolumes()
+    {
+        // Arrange
+        AddBus(TestBus);
+        var manager = CreateManager();
+        var data = new Godot.Collections.Dictionary<string, Variant>
+        {
+            ["volumes"] = new Godot.Collections.Dictionary { [TestBus] = 0.3f },
+        };
+
+        // Act
+        manager.Load(data);
+
+        // Assert
+        manager.GetVolume(TestBus).ShouldBe(0.3f, 0.001f);
+
+        manager.Free();
+        RemoveBus(TestBus);
+    }
 }
