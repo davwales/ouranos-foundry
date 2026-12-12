@@ -2,6 +2,7 @@
 
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 
 namespace Ouranos.Foundry.Features.Audio.Nodes;
 
@@ -98,21 +99,21 @@ public partial class AudioManager : Node, ISaveable
     /// <summary>Restores saved buses that exist in the current layout and ignores the rest.</summary>
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
-        foreach (var (bus, volume) in data[VolumesKey].AsGodotDictionary())
+        foreach (var (bus, volume) in data.GetDictionary<float>(VolumesKey))
         {
             // Not SetVolume: its 0..1 clamp would pull a bus mixed above 0 dB down to 0 dB.
-            var index = AudioServer.GetBusIndex(bus.AsStringName());
+            var index = AudioServer.GetBusIndex(bus);
             if (index >= 0)
             {
-                AudioServer.SetBusVolumeLinear(index, Mathf.Max(0f, volume.AsSingle()));
+                AudioServer.SetBusVolumeLinear(index, Mathf.Max(0f, volume));
             }
         }
 
-        foreach (var (bus, muted) in data[MutedKey].AsGodotDictionary())
+        foreach (var (bus, muted) in data.GetDictionary<bool>(MutedKey))
         {
-            if (AudioServer.GetBusIndex(bus.AsStringName()) >= 0)
+            if (AudioServer.GetBusIndex(bus) >= 0)
             {
-                SetMuted(bus.AsStringName(), muted.AsBool());
+                SetMuted(bus, muted);
             }
         }
     }

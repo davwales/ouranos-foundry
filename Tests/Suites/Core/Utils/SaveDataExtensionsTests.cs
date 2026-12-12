@@ -1,13 +1,13 @@
 using GdUnit4;
 using Godot;
-using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Shouldly;
 
-namespace Ouranos.Foundry.Tests.Core.Types;
+namespace Ouranos.Foundry.Tests.Core.Utils;
 
 [TestSuite]
 [RequireGodotRuntime]
-public class SaveDataTests
+public class SaveDataExtensionsTests
 {
     [TestCase]
     public void GetDictionary_WhenTheKeyIsMissing_ReturnsEmpty()
