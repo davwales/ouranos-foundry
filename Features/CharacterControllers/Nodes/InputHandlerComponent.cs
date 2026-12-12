@@ -142,29 +142,11 @@ public partial class InputHandlerComponent : Node
         }
 
         _actionsChecked = true;
-        _left = IsUsable(LeftAction);
-        _right = IsUsable(RightAction);
-        _up = IsUsable(UpAction);
-        _down = IsUsable(DownAction);
-        _jump = IsUsable(JumpAction);
-    }
-
-    private bool IsUsable(StringName? action)
-    {
-        if (action is null || action.IsEmpty)
-        {
-            return false;
-        }
-
-        if (InputMap.HasAction(action))
-        {
-            return true;
-        }
-
-        GD.PushWarning(
-            $"InputHandlerComponent '{Name}': no '{action}' action in the Input Map; ignoring it."
-        );
-        return false;
+        _left = InputActions.Exists(LeftAction, this);
+        _right = InputActions.Exists(RightAction, this);
+        _up = InputActions.Exists(UpAction, this);
+        _down = InputActions.Exists(DownAction, this);
+        _jump = InputActions.Exists(JumpAction, this);
     }
 
     // Viewport to world coordinates, so that targets are right under a Camera2D.

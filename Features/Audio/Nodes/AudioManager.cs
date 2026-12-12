@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Core.Utils;
@@ -121,12 +122,9 @@ public partial class AudioManager : Node, ISaveable
     private T FindOrCreate<T>(string name)
         where T : Node, new()
     {
-        foreach (var child in GetChildren())
+        if (GetChildren().OfType<T>().FirstOrDefault() is { } existing)
         {
-            if (child is T existing)
-            {
-                return existing;
-            }
+            return existing;
         }
 
         var created = new T { Name = name };

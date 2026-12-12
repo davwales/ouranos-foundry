@@ -1,6 +1,7 @@
 #nullable enable
 
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Interaction.Types;
 
 namespace Ouranos.Foundry.Features.Interaction.Nodes;
@@ -87,7 +88,7 @@ public partial class InteractionPrompt : Control
 
     private static string GetBindingText(StringName action)
     {
-        if (action.IsEmpty || !InputMap.HasAction(action))
+        if (!InputActions.Exists(action))
         {
             return "";
         }
