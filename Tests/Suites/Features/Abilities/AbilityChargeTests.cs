@@ -291,6 +291,28 @@ public class AbilityChargeTests
         component.Free();
     }
 
+    [TestCase]
+    public void Advance_WhenRevokedMidStepAndHeldAgainByAHandler_SkipsTheHold()
+    {
+        // Arrange
+        var (component, _, _, _) = CreateComponent();
+        component.Grant(new AbilityDefinition { Id = "dash", Cooldown = 1 });
+        var aim = component.Grant(new AbilityDefinition { Id = "aim", MaxChargeTime = 2 })!;
+        component.Activate("dash");
+        component.BeginCharge("aim");
+        component.AbilityReady += _ => component.Revoke("aim");
+        component.ChargeCancelled += cancelled => component.BeginCharge(cancelled.Id);
+
+        // Act
+        component.Advance(1);
+
+        // Assert
+        component.HasAbility("aim").ShouldBeFalse();
+        aim.ChargeTime.ShouldBe(0d);
+
+        component.Free();
+    }
+
     // ---- Cost modes ----
 
     [TestCase]

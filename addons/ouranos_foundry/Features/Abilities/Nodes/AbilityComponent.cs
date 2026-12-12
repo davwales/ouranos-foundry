@@ -164,7 +164,7 @@ public partial class AbilityComponent : Node
             return false;
         }
 
-        CancelCharge(id);
+        CancelHold(ability);
         _abilities.Remove(ability);
         EmitSignal(SignalName.AbilityRevoked, ability);
         return true;
@@ -264,27 +264,7 @@ public partial class AbilityComponent : Node
     /// </summary>
     public bool ReleaseCharge(StringName id)
     {
-        if (GetAbility(id) is not { IsCharging: true } ability)
-        {
-            return false;
-        }
-
-        if (!ability.ChargeTracker.Release())
-        {
-            ability.ChargeTracker.Reset();
-            EmitSignal(SignalName.ChargeCancelled, ability);
-            return false;
-        }
-
-        var activated = TryActivate(ability);
-
-        // Unless a handler started the next hold already.
-        if (!ability.IsCharging)
-        {
-            ability.ChargeTracker.Reset();
-        }
-
-        return activated;
+        return GetAbility(id) is { } ability && ReleaseHold(ability);
     }
 
     /// <summary>
@@ -292,14 +272,7 @@ public partial class AbilityComponent : Node
     /// </summary>
     public bool CancelCharge(StringName id)
     {
-        if (GetAbility(id) is not { IsCharging: true } ability)
-        {
-            return false;
-        }
-
-        ability.ChargeTracker.Reset();
-        EmitSignal(SignalName.ChargeCancelled, ability);
-        return true;
+        return GetAbility(id) is { } ability && CancelHold(ability);
     }
 
     /// <summary>
@@ -309,8 +282,7 @@ public partial class AbilityComponent : Node
     {
         if (GetAbility(id) is { } ability)
         {
-            var wasReady = ability.IsReady;
-            EmitRestored(ability, ability.Tracker.Reset(), wasReady);
+            EmitRestored(ability, ability.Tracker.Reset());
         }
     }
 
@@ -365,8 +337,7 @@ public partial class AbilityComponent : Node
 
             // For the recharges that start during this step; the running one keeps its length.
             ability.Tracker.Duration = GetCooldown(ability);
-            var wasReady = ability.IsReady;
-            EmitRestored(ability, ability.Tracker.Advance(delta), wasReady);
+            EmitRestored(ability, ability.Tracker.Advance(delta));
         }
     }
 
@@ -483,6 +454,43 @@ public partial class AbilityComponent : Node
         return true;
     }
 
+    private bool ReleaseHold(AbilityInstance ability)
+    {
+        if (!ability.IsCharging)
+        {
+            return false;
+        }
+
+        if (!ability.ChargeTracker.Release())
+        {
+            ability.ChargeTracker.Reset();
+            EmitSignal(SignalName.ChargeCancelled, ability);
+            return false;
+        }
+
+        var activated = TryActivate(ability);
+
+        // Unless a handler started the next hold already.
+        if (!ability.IsCharging)
+        {
+            ability.ChargeTracker.Reset();
+        }
+
+        return activated;
+    }
+
+    private bool CancelHold(AbilityInstance ability)
+    {
+        if (!ability.IsCharging)
+        {
+            return false;
+        }
+
+        ability.ChargeTracker.Reset();
+        EmitSignal(SignalName.ChargeCancelled, ability);
+        return true;
+    }
+
     private void AdvanceCharge(AbilityInstance ability, double delta)
     {
         var tracker = ability.ChargeTracker;
@@ -502,11 +510,11 @@ public partial class AbilityComponent : Node
             // and one that never paid anything doesn't activate.
             if (mode == ChargeCostMode.Drained && tracker.Time > 0)
             {
-                ReleaseCharge(ability.Id);
+                ReleaseHold(ability);
             }
             else if (mode == ChargeCostMode.Drained)
             {
-                CancelCharge(ability.Id);
+                CancelHold(ability);
             }
 
             return;
@@ -520,14 +528,16 @@ public partial class AbilityComponent : Node
         tracker.Advance(delta);
     }
 
-    private void EmitRestored(AbilityInstance ability, int restored, bool wasReady)
+    private void EmitRestored(AbilityInstance ability, int restored)
     {
+        // Before emitting: a handler may spend the charge again.
+        var becameReady = restored > 0 && ability.Charges == restored;
         for (var i = 0; i < restored; i++)
         {
             EmitSignal(SignalName.ChargeRestored, ability);
         }
 
-        if (restored > 0 && !wasReady)
+        if (becameReady)
         {
             EmitSignal(SignalName.AbilityReady, ability);
         }
