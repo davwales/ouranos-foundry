@@ -158,19 +158,35 @@ public partial class SoundPool : Node
     // The voice to reuse, or null to create one.
     private Voice? FindVoice(AudioCue cue, SoundPositioning kind)
     {
-        if (cue.MaxPolyphony > 0)
+        Voice? idle = null;
+        Voice? idleOfKind = null;
+        Voice? oldest = null;
+        Voice? oldestOfCue = null;
+        var playingCue = 0;
+        foreach (var voice in _voices)
         {
-            var ofCue = _voices.Where(v => v.IsPlaying && v.Cue == cue).ToList();
-            if (ofCue.Count >= cue.MaxPolyphony)
+            if (!voice.IsPlaying)
             {
-                return Oldest(ofCue);
+                idle ??= voice;
+                idleOfKind ??= voice.Kind == kind ? voice : null;
             }
+            else if (voice.Cue == cue)
+            {
+                playingCue++;
+                oldestOfCue = Older(oldestOfCue, voice);
+            }
+
+            oldest = Older(oldest, voice);
         }
 
-        var idle = _voices.Where(v => !v.IsPlaying).ToList();
-        if (idle.Find(v => v.Kind == kind) is { } sameKind)
+        if (cue.MaxPolyphony > 0 && playingCue >= cue.MaxPolyphony)
         {
-            return sameKind;
+            return oldestOfCue;
+        }
+
+        if (idleOfKind is not null)
+        {
+            return idleOfKind;
         }
 
         if (_voices.Count < Mathf.Max(1, MaxVoices))
@@ -178,12 +194,12 @@ public partial class SoundPool : Node
             return null;
         }
 
-        return idle.FirstOrDefault() ?? Oldest(_voices);
+        return idle ?? oldest;
     }
 
-    private static Voice Oldest(IEnumerable<Voice> voices)
+    private static Voice Older(Voice? oldest, Voice voice)
     {
-        return voices.OrderBy(voice => voice.Order).First();
+        return oldest is null || voice.Order < oldest.Order ? voice : oldest;
     }
 
     private sealed class Voice(SoundPositioning kind, Node player)
@@ -193,14 +209,8 @@ public partial class SoundPool : Node
         public AudioCue? Cue { get; set; }
         public ulong Order { get; set; }
 
-        public bool IsPlaying =>
-            Player switch
-            {
-                AudioStreamPlayer p => p.Playing,
-                AudioStreamPlayer2D p => p.Playing,
-                AudioStreamPlayer3D p => p.Playing,
-                _ => false,
-            };
+        // The three player types share these members by name, not through a base class.
+        public bool IsPlaying => Player.Get(AudioStreamPlayer.PropertyName.Playing).AsBool();
 
         public void Play(
             AudioStream stream,
@@ -210,39 +220,26 @@ public partial class SoundPool : Node
             Vector3 at
         )
         {
+            Player.Set(AudioStreamPlayer.PropertyName.Stream, stream);
+            Player.Set(AudioStreamPlayer.PropertyName.VolumeDb, volumeDb);
+            Player.Set(AudioStreamPlayer.PropertyName.PitchScale, pitch);
+            Player.Set(AudioStreamPlayer.PropertyName.Bus, bus);
             switch (Player)
             {
-                case AudioStreamPlayer p:
-                    (p.Stream, p.VolumeDb, p.PitchScale, p.Bus) = (stream, volumeDb, pitch, bus);
-                    p.Play();
-                    break;
                 case AudioStreamPlayer2D p:
-                    (p.Stream, p.VolumeDb, p.PitchScale, p.Bus) = (stream, volumeDb, pitch, bus);
                     p.GlobalPosition = new Vector2(at.X, at.Y);
-                    p.Play();
                     break;
                 case AudioStreamPlayer3D p:
-                    (p.Stream, p.VolumeDb, p.PitchScale, p.Bus) = (stream, volumeDb, pitch, bus);
                     p.GlobalPosition = at;
-                    p.Play();
                     break;
             }
+
+            Player.Call(AudioStreamPlayer.MethodName.Play);
         }
 
         public void Stop()
         {
-            switch (Player)
-            {
-                case AudioStreamPlayer p:
-                    p.Stop();
-                    break;
-                case AudioStreamPlayer2D p:
-                    p.Stop();
-                    break;
-                case AudioStreamPlayer3D p:
-                    p.Stop();
-                    break;
-            }
+            Player.Call(AudioStreamPlayer.MethodName.Stop);
         }
     }
 }
