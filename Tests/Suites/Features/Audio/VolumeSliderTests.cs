@@ -28,6 +28,65 @@ public class VolumeSliderTests
     }
 
     [TestCase]
+    public void Scene_WhenMinimumWidthIsSetBeforeScript_KeepsTheSceneWidth()
+    {
+        // Arrange
+        var scene = ResourceLoader.Load<PackedScene>("res://Fixtures/VolumeSliderNarrow.tscn");
+
+        // Act
+        var slider = scene.Instantiate<VolumeSlider>();
+        try
+        {
+            // Assert
+            slider.CustomMinimumSize.X.ShouldBe(60f);
+            slider.Size.X.ShouldBe(60f);
+        }
+        finally
+        {
+            slider.Free();
+        }
+    }
+
+    [TestCase]
+    public void Scene_WhenStepIsSetBeforeScript_KeepsTheSceneStepAndDefaultsTheRest()
+    {
+        // Arrange
+        var scene = ResourceLoader.Load<PackedScene>("res://Fixtures/VolumeSliderNarrow.tscn");
+
+        // Act
+        var slider = scene.Instantiate<VolumeSlider>();
+        try
+        {
+            // Assert
+            slider.Step.ShouldBe(0.05);
+            slider.MaxValue.ShouldBe(1);
+        }
+        finally
+        {
+            slider.Free();
+        }
+    }
+
+    [TestCase]
+    public void Constructor_WhenNothingIsConfigured_AppliesTheDefaults()
+    {
+        // Act
+        var slider = new VolumeSlider();
+        try
+        {
+            // Assert
+            slider.MinValue.ShouldBe(0);
+            slider.MaxValue.ShouldBe(1);
+            slider.Step.ShouldBe(0.01);
+            slider.CustomMinimumSize.ShouldBe(new Vector2(160, 0));
+        }
+        finally
+        {
+            slider.Free();
+        }
+    }
+
+    [TestCase]
     public void Value_WhenChanged_SetsTheBusVolume()
     {
         // Arrange

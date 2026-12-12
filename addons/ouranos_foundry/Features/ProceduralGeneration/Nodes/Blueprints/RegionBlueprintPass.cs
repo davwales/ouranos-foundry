@@ -1,6 +1,7 @@
 #nullable enable
 
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Core.Utils;
@@ -60,40 +61,39 @@ public partial class RegionBlueprintPass : BlueprintPass
 
         for (var i = 0; i < config.RegionCount; i++)
         {
-            var placed = false;
-            for (var attempt = 0; attempt < config.MaxPlacementAttempts; attempt++)
-            {
-                var x = rng.Next(margin, worldSize - margin);
-                var y = rng.Next(margin, worldSize - margin);
-                var candidate = new Vector2I(x, y);
-
-                var tooClose = false;
-                foreach (var existing in centers)
-                {
-                    if (candidate.DistanceTo(existing) < config.MinRegionSeparation)
-                    {
-                        tooClose = true;
-                        break;
-                    }
-                }
-
-                if (!tooClose)
-                {
-                    centers.Add(candidate);
-                    placed = true;
-                    break;
-                }
-            }
-
-            if (!placed)
-            {
-                var x = rng.Next(margin, worldSize - margin);
-                var y = rng.Next(margin, worldSize - margin);
-                centers.Add(new Vector2I(x, y));
-            }
+            centers.Add(FindCenter());
         }
 
         return centers;
+
+        Vector2I FindCenter()
+        {
+            for (var attempt = 0; attempt < config.MaxPlacementAttempts; attempt++)
+            {
+                var candidate = NextCandidate();
+                if (!TooClose(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            // Out of attempts: place it wherever the next draw lands.
+            return NextCandidate();
+        }
+
+        Vector2I NextCandidate()
+        {
+            var x = rng.Next(margin, worldSize - margin);
+            var y = rng.Next(margin, worldSize - margin);
+            return new Vector2I(x, y);
+        }
+
+        bool TooClose(Vector2I candidate)
+        {
+            return centers.Any(existing =>
+                candidate.DistanceTo(existing) < config.MinRegionSeparation
+            );
+        }
     }
 
     private static string GenerateName(SeededRng rng, NamingConfig naming)

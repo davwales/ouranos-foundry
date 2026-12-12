@@ -25,6 +25,7 @@ GODOT_BIN=/path/to/Godot dotnet test Tests --settings Tests/.runsettings   # all
 - **On a fresh clone,** import the test project once before running tests so `Tests/.godot/` exists: `dotnet build Tests && "$GODOT_BIN" --path Tests --headless --build-solutions --quit-after 200` (CI does the same).
 - **Hooks** run from `Automation/` via `core.hooksPath`, which `Automation/setup.sh` sets.
 - **Before finishing a task:** build the solution, run the full test suite with `GODOT_BIN` set (so the Godot-runtime suites run too), and run `./Automation/format.sh`.
+- **Read the test total, not only "Passed".** A run can pass with only the engine-free suites when the Godot host didn't start; a total far below the last full run means run it again.
 
 ## Architecture
 
@@ -35,6 +36,23 @@ GODOT_BIN=/path/to/Godot dotnet test Tests --settings Tests/.runsettings   # all
 - **Demo isolation.** `Demos/` is non-library code and isn't shipped to consumers. Demo scripts wire features up through `[Export]`s and public APIs. They never modify feature code.
 - **Node composition.** Build features from small, independent nodes wired in the scene tree. Avoid monolithic controller nodes.
 - **Threading.** Anything run through `Task.Run` (e.g. `GenerationPass.RunPass`) must not touch the scene tree or non-thread-safe Godot APIs. Hand results back to the main thread before emitting signals or adding nodes.
+
+## Keeping Features Simple
+
+A simplification audit of every feature found the same few causes behind most of the code that could go. Check a change against them before finishing.
+
+- **A node holds exports, signals, lifecycle and orchestration, and little else.** File layouts, serialisation, parsing, stores and algorithms go in plain C# types in the feature's `Types/` or `Utils/`, where an engine-free suite can test them (`SaveFile`, `ChunkEditStore`, `InteractionTracker`, `CooldownTracker`).
+  - A node file past about 400 lines usually has a second job inside it. Doc comments and exports don't count; private nested classes and `static` helpers do.
+  - These helpers may be `internal`. The rule against `internal` is about extension points.
+- **Search before writing a helper.** Look in `Core/` and in the features that already do something similar. Shuffles, weighted picks, registration lifetimes (`OwnedRegistration`), monitor connections (`StateMachineConnection`) and label formatting have all been written twice.
+  - The second copy is the cue to share: within a feature, move it to `Utils/`; across features, move it to `Core/`.
+- **2D/3D twins share logic, not a base class.** The node shells (exports, signals, one-line overrides) stay duplicated, because Godot needs them on each class. Everything else goes in one plain helper both call (`HitTracker`, `ProjectileFlight`, `CameraMath`). Change both twins in the same commit.
+- **Two paths that differ by one value are one method with a parameter,** not two methods, two collections or two loops kept in step.
+- **Don't look up what you already hold.** Internal callers pass the instance; only the public API takes an id and searches for it. Don't keep a second collection that mirrors one you already have.
+- **Per-frame code allocates nothing and scans nothing it can avoid.** In `_Process`/`_PhysicsProcess`, no `ToList()`/`ToArray()`/`OrderBy`, no new Godot arrays, and no rebuilding a string that hasn't changed. Cache on what the value depends on.
+- **Delete what does nothing:** a method that only forwards to another, an export "reserved for future use", a guard in front of a loop that already handles the empty case, a branch no caller reaches.
+- **A refactor of seeded code keeps the draw order.** Same calls to the RNG, in the same order, the same number of times, or every saved seed changes its world. `GoldenOutputTests` catches a slip.
+- **One simplification per PR,** with no public or protected API change unless the title carries `!`.
 
 ## Project Layout
 
