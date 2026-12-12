@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Features.CharacterControllers.Types;
@@ -90,9 +91,9 @@ public partial class CharacterController2D : CharacterBody2D
 
     public override void _Ready()
     {
-        InputHandler ??= FirstChild<InputHandlerComponent>();
+        InputHandler ??= GetChildren().OfType<InputHandlerComponent>().FirstOrDefault();
 
-        var profile = Profile ?? FirstChild<MovementProfile2D>();
+        var profile = Profile ?? GetChildren().OfType<MovementProfile2D>().FirstOrDefault();
         if (profile is null)
         {
             profile = new VectorMovement2D { Name = nameof(VectorMovement2D) };
@@ -277,19 +278,5 @@ public partial class CharacterController2D : CharacterBody2D
     private void OnProfileChanged(MovementProfile2D previous, MovementProfile2D current)
     {
         EmitSignal(SignalName.MovementProfileChanged, previous, current);
-    }
-
-    private T? FirstChild<T>()
-        where T : Node
-    {
-        foreach (var child in GetChildren())
-        {
-            if (child is T match)
-            {
-                return match;
-            }
-        }
-
-        return null;
     }
 }

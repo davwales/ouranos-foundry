@@ -2,6 +2,7 @@
 
 using System.Linq;
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Dialogue.Resources;
 using Ouranos.Foundry.Features.Dialogue.Types;
 
@@ -199,7 +200,7 @@ public partial class DialogueBox : PanelContainer
         }
 
         if (
-            InputMap.HasAction(AdvanceAction)
+            InputActions.Exists(AdvanceAction)
             && @event.IsActionPressed(AdvanceAction, allowEcho: false)
         )
         {

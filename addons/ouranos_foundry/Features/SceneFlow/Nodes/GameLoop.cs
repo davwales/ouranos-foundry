@@ -3,6 +3,7 @@
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Nodes;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.SceneFlow.Utils;
 
 namespace Ouranos.Foundry.Features.SceneFlow.Nodes;
@@ -104,8 +105,7 @@ public partial class GameLoop : StateMachine
     public override void _UnhandledInput(InputEvent @event)
     {
         if (
-            !PauseAction.IsEmpty
-            && InputMap.HasAction(PauseAction)
+            InputActions.Exists(PauseAction)
             && @event.IsActionPressed(PauseAction)
             && (CanPause() || IsIn(PausedState))
         )
