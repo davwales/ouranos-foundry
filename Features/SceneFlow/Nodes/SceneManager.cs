@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ouranos.Foundry.Features.SceneFlow.Utils;
@@ -510,12 +511,9 @@ public partial class SceneManager : Node
 
     private SceneTransition FindOrCreateTransition()
     {
-        foreach (var child in GetChildren())
+        if (GetChildren().OfType<SceneTransition>().FirstOrDefault() is { } transition)
         {
-            if (child is SceneTransition transition)
-            {
-                return transition;
-            }
+            return transition;
         }
 
         var fade = new FadeTransition { Name = "Transition" };
