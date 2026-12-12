@@ -1,13 +1,14 @@
 #nullable enable
 
 using Godot;
+using Ouranos.Foundry.Core.Types;
 
-namespace Ouranos.Foundry.Core.Types;
+namespace Ouranos.Foundry.Core.Utils;
 
 /// <summary>
 /// Reads for the dictionary an <see cref="ISaveable"/> gets back in <c>Load</c>.
 /// </summary>
-public static class SaveData
+public static class SaveDataExtensions
 {
     /// <summary>
     /// The dictionary saved under <paramref name="key"/>, or an empty one when the save

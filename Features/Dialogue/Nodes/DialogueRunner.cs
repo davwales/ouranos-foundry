@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Dialogue.Resources;
 using Ouranos.Foundry.Features.Dialogue.Types;
 using Ouranos.Foundry.Features.Dialogue.Utils;

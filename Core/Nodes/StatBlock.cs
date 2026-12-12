@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Ouranos.Foundry.Core.Resources;
 using Ouranos.Foundry.Core.Types;
+using Ouranos.Foundry.Core.Utils;
 
 namespace Ouranos.Foundry.Core.Nodes;
 
