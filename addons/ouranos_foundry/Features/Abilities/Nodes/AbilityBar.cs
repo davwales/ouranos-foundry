@@ -2,10 +2,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 using Ouranos.Foundry.Features.Abilities.Resources;
 using Ouranos.Foundry.Features.Abilities.Types;
+using Ouranos.Foundry.Features.Abilities.Utils;
 
 namespace Ouranos.Foundry.Features.Abilities.Nodes;
 
@@ -41,15 +41,16 @@ public partial class AbilityBar : HBoxContainer
     [Export]
     public bool Clickable { get; private set; } = true;
 
-    private readonly Dictionary<AbilityInstance, Control> _entries = [];
-
-    // While a loadout is monitored instead: every slot's entry, the empty ones included.
-    private readonly Dictionary<StringName, Control> _slotEntries = [];
-    private AbilityComponent? _component;
+    // By ability id or, while a loadout is monitored, by slot id: the empty slots have an
+    // entry too.
+    private readonly Dictionary<StringName, (Control Entry, AbilityInstance? Ability)> _entries =
+    [];
+    private readonly AbilityConnection _connection = new();
     private AbilityLoadout? _loadout;
 
     // The component the entries activate.
-    private AbilityComponent? Component => _loadout is null ? _component : _loadout.Target;
+    private AbilityComponent? Component =>
+        _loadout is null ? _connection.Component : _loadout.Target;
 
     public override void _Ready()
     {
@@ -74,14 +75,9 @@ public partial class AbilityBar : HBoxContainer
 
     public override void _Process(double delta)
     {
-        foreach (var (ability, entry) in _entries)
+        foreach (var (entry, ability) in _entries.Values)
         {
-            UpdateEntry(entry, ability);
-        }
-
-        foreach (var (slot, entry) in _slotEntries)
-        {
-            if (_loadout?.GetSlot(slot) is { } ability)
+            if (ability is not null)
             {
                 UpdateEntry(entry, ability);
             }
@@ -96,27 +92,14 @@ public partial class AbilityBar : HBoxContainer
     {
         Target = component;
         Loadout = null;
-        if (_component == component && _loadout is null)
+        if (_connection.Component == component && _loadout is null)
         {
             return;
         }
 
         Unsubscribe();
         ClearEntries();
-        _component = component;
-
-        if (_component is null)
-        {
-            return;
-        }
-
-        _component.AbilityGranted += OnAbilityGranted;
-        _component.AbilityRevoked += OnAbilityRevoked;
-
-        foreach (var ability in _component.GetAbilities())
-        {
-            OnAbilityGranted(ability);
-        }
+        _connection.Connect(component, OnAbilityGranted, OnAbilityRevoked);
     }
 
     /// <summary>
@@ -135,11 +118,11 @@ public partial class AbilityBar : HBoxContainer
         Unsubscribe();
         ClearEntries();
         _loadout = loadout;
-        _loadout.SlotChanged += OnSlotChanged;
+        _loadout.SlotChanged += SetEntry;
 
         foreach (var slot in _loadout.GetSlots())
         {
-            OnSlotChanged(slot, _loadout.GetSlot(slot));
+            SetEntry(slot, _loadout.GetSlot(slot));
         }
     }
 
@@ -334,38 +317,30 @@ public partial class AbilityBar : HBoxContainer
 
     private void OnAbilityGranted(AbilityInstance ability)
     {
-        if (_entries.ContainsKey(ability))
-        {
-            return;
-        }
-
-        var entry = CreateEntry(ability);
-        _entries[ability] = entry;
-        AddChild(entry);
-        UpdateEntry(entry, ability);
+        SetEntry(ability.Id, ability);
     }
 
     private void OnAbilityRevoked(AbilityInstance ability)
     {
         // Not freed at once: the revoke may come from a handler of this entry's own press.
-        if (_entries.Remove(ability, out var entry))
+        if (_entries.Remove(ability.Id, out var removed))
         {
-            entry.QueueFree();
+            removed.Entry.QueueFree();
         }
     }
 
-    private void OnSlotChanged(StringName slot, AbilityInstance? ability)
+    private void SetEntry(StringName key, AbilityInstance? ability)
     {
-        // Only this slot's entry is replaced, so a button held in another slot stays held.
-        var entry = ability is null ? CreateEmptyEntry(slot) : CreateEntry(ability);
+        // Only this entry is replaced, so a button held in another slot stays held.
+        var entry = ability is null ? CreateEmptyEntry(key) : CreateEntry(ability);
         AddChild(entry);
-        if (_slotEntries.TryGetValue(slot, out var previous))
+        if (_entries.TryGetValue(key, out var previous))
         {
-            MoveChild(entry, previous.GetIndex());
-            previous.QueueFree();
+            MoveChild(entry, previous.Entry.GetIndex());
+            previous.Entry.QueueFree();
         }
 
-        _slotEntries[slot] = entry;
+        _entries[key] = (entry, ability);
         if (ability is not null)
         {
             UpdateEntry(entry, ability);
@@ -386,29 +361,22 @@ public partial class AbilityBar : HBoxContainer
 
     private void Unsubscribe()
     {
-        if (_component is not null && IsInstanceValid(_component))
-        {
-            _component.AbilityGranted -= OnAbilityGranted;
-            _component.AbilityRevoked -= OnAbilityRevoked;
-        }
-
+        _connection.Disconnect();
         if (_loadout is not null && IsInstanceValid(_loadout))
         {
-            _loadout.SlotChanged -= OnSlotChanged;
+            _loadout.SlotChanged -= SetEntry;
         }
 
-        _component = null;
         _loadout = null;
     }
 
     private void ClearEntries()
     {
-        foreach (var entry in _entries.Values.Concat(_slotEntries.Values))
+        foreach (var (entry, _) in _entries.Values)
         {
             entry.QueueFree();
         }
 
         _entries.Clear();
-        _slotEntries.Clear();
     }
 }

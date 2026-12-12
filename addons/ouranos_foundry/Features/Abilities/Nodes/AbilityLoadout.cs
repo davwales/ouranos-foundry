@@ -7,6 +7,7 @@ using Ouranos.Foundry.Core.Types;
 using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Abilities.Resources;
 using Ouranos.Foundry.Features.Abilities.Types;
+using Ouranos.Foundry.Features.Abilities.Utils;
 
 namespace Ouranos.Foundry.Features.Abilities.Nodes;
 
@@ -64,7 +65,7 @@ public partial class AbilityLoadout : Node, ISaveable
 
     private readonly Dictionary<string, AbilitySlotDefinition> _definitions = [];
     private Loadout? _loadout;
-    private AbilityComponent? _component;
+    private readonly AbilityConnection _connection = new();
 
     private Loadout Loadout => _loadout ??= CreateLoadout();
 
@@ -241,32 +242,27 @@ public partial class AbilityLoadout : Node, ISaveable
 
     private void Subscribe()
     {
-        if (_component is not null || Target is not { } target || !IsInstanceValid(target))
+        if (
+            _connection.Component is not null
+            || Target is not { } target
+            || !IsInstanceValid(target)
+        )
         {
             return;
         }
 
-        _component = target;
-        target.AbilityGranted += OnAbilityGranted;
-        target.AbilityRevoked += OnAbilityRevoked;
         target.UseChecks += AllowsUse;
-
-        foreach (var ability in target.GetAbilities())
-        {
-            OnAbilityGranted(ability);
-        }
+        _connection.Connect(target, OnAbilityGranted, OnAbilityRevoked);
     }
 
     private void Unsubscribe()
     {
-        if (_component is not null && IsInstanceValid(_component))
+        if (_connection.Component is { } component && IsInstanceValid(component))
         {
-            _component.AbilityGranted -= OnAbilityGranted;
-            _component.AbilityRevoked -= OnAbilityRevoked;
-            _component.UseChecks -= AllowsUse;
+            component.UseChecks -= AllowsUse;
         }
 
-        _component = null;
+        _connection.Disconnect();
     }
 
     private bool AllowsUse(AbilityInstance ability)

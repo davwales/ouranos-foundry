@@ -475,6 +475,29 @@ public class AbilityBarTests
     }
 
     [TestCase]
+    public void Process_WhenTheAbilityWasRevokedWhileTheLoadoutWasOutOfTheTree_DisablesItsEntry()
+    {
+        // Arrange
+        var (root, component, bar) = CreateBar();
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        var loadout = AddLoadout(root, component);
+        component.Grant(MakeAbility(id: "fireball"));
+        loadout.Equip("q", "fireball");
+        bar.MonitorLoadout(loadout);
+
+        // Act
+        root.RemoveChild(loadout);
+        component.Revoke("fireball");
+        bar._Process(0);
+
+        // Assert
+        Entries(bar)[0].Disabled.ShouldBeTrue();
+
+        loadout.Free();
+        root.Free();
+    }
+
+    [TestCase]
     public void MonitorAbilityComponent_AfterALoadout_ShowsEveryAbilityAgain()
     {
         // Arrange
