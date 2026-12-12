@@ -226,8 +226,8 @@ public partial class AbilityComponent : Node
     /// <summary>
     /// Starts holding the ability if <see cref="Activate"/> would be allowed right now;
     /// otherwise emits <c>ActivationFailed</c> and returns false. While held, its
-    /// <c>Charge</c> grows until <see cref="ReleaseCharge(StringName)"/> activates it. Returns false,
-    /// with no signal, if it's already held.
+    /// <c>Charge</c> grows until <see cref="ReleaseCharge(StringName)"/> activates it.
+    /// Returns false, with no signal, if it's already held.
     /// </summary>
     public bool BeginCharge(StringName id)
     {
