@@ -588,9 +588,7 @@ public partial class DebugConsole : CanvasLayer
             return true;
         }
 
-        return !ToggleAction.IsEmpty
-            && InputMap.HasAction(ToggleAction)
-            && inputEvent.IsActionPressed(ToggleAction);
+        return InputActions.Exists(ToggleAction) && inputEvent.IsActionPressed(ToggleAction);
     }
 
     private void OnInputGuiInput(InputEvent inputEvent)

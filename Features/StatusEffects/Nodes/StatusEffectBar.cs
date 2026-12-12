@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.StatusEffects.Resources;
 using Ouranos.Foundry.Features.StatusEffects.Types;
 
@@ -169,16 +170,10 @@ public partial class StatusEffectBar : HBoxContainer
     /// </summary>
     public static string FormatLabel(StatusEffectInstance effect)
     {
-        var stacks = effect.Stacks > 1 ? $"x{effect.Stacks}" : "";
-        if (!effect.IsTimed)
-        {
-            return stacks;
-        }
-
-        var remaining = Math.Max(effect.RemainingTime, 0);
-        // From 9.95 one decimal would round up to "10.0", so switch to whole units there.
-        var time = remaining >= 9.95 ? $"{Math.Ceiling(remaining):0}" : $"{remaining:0.0}";
-        return stacks.Length > 0 ? $"{stacks} {time}" : time;
+        return CountdownText.Format(
+            effect.Stacks > 1 ? effect.Stacks : null,
+            effect.IsTimed ? Math.Max(effect.RemainingTime, 0) : null
+        );
     }
 
     private static string TooltipFor(StatusEffectDefinition definition)
