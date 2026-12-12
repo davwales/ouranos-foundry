@@ -2,6 +2,7 @@
 
 using System.Collections.Generic;
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Interaction.Types;
 
 namespace Ouranos.Foundry.Features.Interaction.Nodes;
@@ -51,15 +52,8 @@ public partial class Interactor2D : Area2D, IInteractor
 
     public override void _Ready()
     {
-        if (InteractAction.IsEmpty || !InputMap.HasAction(InteractAction))
+        if (!InputActions.Exists(InteractAction, this))
         {
-            if (!InteractAction.IsEmpty)
-            {
-                GD.PushWarning(
-                    $"Interactor2D '{Name}': no '{InteractAction}' action in the Input Map; ignoring it."
-                );
-            }
-
             SetProcessUnhandledInput(false);
         }
     }

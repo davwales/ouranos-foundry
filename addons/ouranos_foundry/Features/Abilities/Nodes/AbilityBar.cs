@@ -1,9 +1,9 @@
 #nullable enable
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Abilities.Resources;
 using Ouranos.Foundry.Features.Abilities.Types;
 
@@ -286,16 +286,10 @@ public partial class AbilityBar : HBoxContainer
     /// </summary>
     public static string FormatLabel(AbilityInstance ability)
     {
-        var charges = ability.MaxCharges > 1 ? $"x{ability.Charges}" : "";
-        var remaining = ability.CooldownRemaining;
-        if (remaining <= 0)
-        {
-            return charges;
-        }
-
-        // From 9.95 one decimal would round up to "10.0", so switch to whole units there.
-        var time = remaining >= 9.95 ? $"{Math.Ceiling(remaining):0}" : $"{remaining:0.0}";
-        return charges.Length > 0 ? $"{charges} {time}" : time;
+        return CountdownText.Format(
+            ability.MaxCharges > 1 ? ability.Charges : null,
+            ability.CooldownRemaining > 0 ? ability.CooldownRemaining : null
+        );
     }
 
     private static string NameOf(AbilityDefinition definition)

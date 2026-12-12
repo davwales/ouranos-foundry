@@ -24,7 +24,7 @@ public partial class StateDebugLabel : Label
     [Export]
     public bool EnabledInRelease { get; private set; }
 
-    private readonly StateMachineConnection _connection = new();
+    private readonly StateDebugText _text = new();
 
     private bool IsEnabled => DebugBuild.IsDebug || EnabledInRelease;
 
@@ -38,32 +38,17 @@ public partial class StateDebugLabel : Label
 
     public override void _EnterTree()
     {
-        if (!IsEnabled)
-        {
-            Visible = false;
-            return;
-        }
-
-        StateDebugText.RegisterToggle(this, visible => Visible = visible, Visible);
-        if (IsNodeReady())
-        {
-            MonitorStateMachine(Machine);
-        }
+        _text.EnterTree(this, IsEnabled, Machine, Prefix);
     }
 
     public override void _ExitTree()
     {
-        _connection.Disconnect();
+        _text.Disconnect();
     }
 
     public void MonitorStateMachine(StateMachine? machine)
     {
         Machine = machine;
-        _connection.Monitor(machine, OnStateChanged);
-    }
-
-    private void OnStateChanged(StringName state)
-    {
-        Text = StateDebugText.Format(Prefix, state);
+        _text.Monitor(this, machine, Prefix);
     }
 }
