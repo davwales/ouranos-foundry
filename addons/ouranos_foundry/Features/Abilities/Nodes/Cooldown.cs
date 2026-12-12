@@ -120,8 +120,7 @@ public partial class Cooldown : Node
     /// </summary>
     public void Reset()
     {
-        var wasReady = IsReady;
-        EmitRestored(_tracker.Reset(), wasReady);
+        EmitRestored(_tracker.Reset());
     }
 
     /// <summary>
@@ -157,11 +156,10 @@ public partial class Cooldown : Node
     /// </summary>
     public void Advance(double delta)
     {
-        var wasReady = IsReady;
-        EmitRestored(_tracker.Advance(delta), wasReady);
+        EmitRestored(_tracker.Advance(delta));
     }
 
-    private void EmitRestored(int restored, bool wasReady)
+    private void EmitRestored(int restored)
     {
         if (restored == 0)
         {
@@ -176,7 +174,7 @@ public partial class Cooldown : Node
             EmitSignal(SignalName.ChargeRestored, charges - i);
         }
 
-        if (!wasReady)
+        if (charges == restored)
         {
             EmitSignal(SignalName.BecameReady);
         }
