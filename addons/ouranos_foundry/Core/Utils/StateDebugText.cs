@@ -55,7 +55,7 @@ internal sealed class StateDebugText
         _connection.Disconnect();
     }
 
-    public static string Format(string prefix, StringName state)
+    private static string Format(string prefix, StringName state)
     {
         var name = state.ToString();
         return prefix + (name.Length == 0 ? "(none)" : name);
