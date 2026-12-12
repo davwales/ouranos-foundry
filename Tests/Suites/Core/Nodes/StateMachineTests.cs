@@ -292,6 +292,27 @@ public class StateMachineTests
     }
 
     [TestCase]
+    public void StateDebugLabel3D_ShowsCurrentStateAndUpdatesOnTransition()
+    {
+        // Arrange
+        var (machine, _) = CreateMachine("Idle", "Move");
+        machine._Ready();
+        var label = new StateDebugLabel3D();
+        machine.AddChild(label);
+
+        // Act
+        label.MonitorStateMachine(machine);
+        var initialText = label.Text;
+        machine.TransitionTo("Move");
+
+        // Assert
+        initialText.ShouldBe("State: Idle");
+        label.Text.ShouldBe("State: Move");
+
+        machine.Free();
+    }
+
+    [TestCase]
     public void StateDebugLabel_WhenNoMachine_ShowsNone()
     {
         // Arrange
