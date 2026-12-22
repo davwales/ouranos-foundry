@@ -131,4 +131,44 @@ public partial class InteractionPromptTests
 
         Free(world);
     }
+
+    [TestCase(0f)]
+    [TestCase(40f)] // What the editor gives a control added with Add Child Node.
+    public void Ready_WhenThePromptWasNeverPlaced_DocksToTheBottomCentre(float size)
+    {
+        // Arrange
+        var screen = new Control { Size = new Vector2(1152, 648) };
+        var prompt = new InteractionPrompt { Size = new Vector2(size, size) };
+        screen.AddChild(prompt);
+
+        // Act
+        TreeRoot.AddChild(screen);
+
+        // Assert
+        prompt.GetRect().GetCenter().X.ShouldBe(1152 / 2f, 1f);
+        prompt.GetRect().End.Y.ShouldBe(648 - 48);
+
+        screen.Free();
+    }
+
+    [TestCase]
+    public void Ready_WhenThePromptWasPlaced_StaysThere()
+    {
+        // Arrange
+        var screen = new Control { Size = new Vector2(1152, 648) };
+        var prompt = new InteractionPrompt
+        {
+            Position = new Vector2(300, 200),
+            Size = new Vector2(200, 60),
+        };
+        screen.AddChild(prompt);
+
+        // Act
+        TreeRoot.AddChild(screen);
+
+        // Assert
+        prompt.GetRect().ShouldBe(new Rect2(300, 200, 200, 60));
+
+        screen.Free();
+    }
 }

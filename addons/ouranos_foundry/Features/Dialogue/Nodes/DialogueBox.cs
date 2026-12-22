@@ -64,8 +64,9 @@ public partial class DialogueBox : PanelContainer
 
     public override void _Ready()
     {
+        var isUnplaced = ControlPlacement.IsUnplaced(this);
         BuildDefaultLayout();
-        if (GetParent() is not Container && Size == Vector2.Zero)
+        if (isUnplaced)
         {
             CustomMinimumSize = CustomMinimumSize with { Y = Mathf.Max(CustomMinimumSize.Y, 140) };
             SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide, LayoutPresetMode.Minsize, 16);
