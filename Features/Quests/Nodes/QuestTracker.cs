@@ -257,7 +257,8 @@ public partial class QuestTracker : Node, ISaveable
     /// <summary>
     /// Replaces every quest's state, without the signals of starting or completing one.
     /// An active quest that isn't in <see cref="Quests"/> is dropped with a warning: start
-    /// or list quests before loading a save that has them.
+    /// or list quests before loading a save that has them. One whose objectives are all done
+    /// completes as usual at the end of the frame.
     /// </summary>
     public virtual void Load(Godot.Collections.Dictionary<string, Variant> data)
     {
@@ -293,6 +294,25 @@ public partial class QuestTracker : Node, ISaveable
         }
 
         EmitSignal(SignalName.QuestsChanged);
+
+        // Deferred, so that what a reward changes has been loaded by then too.
+        CallDeferred(MethodName.CompleteLoaded);
+    }
+
+    // A quest saved between its last objective and its completion, or one whose targets were
+    // lowered since: no event can move it on any more.
+    private void CompleteLoaded()
+    {
+        var completed = _completed.Count;
+        foreach (var quest in _active.ToArray())
+        {
+            CompleteIfDone(quest);
+        }
+
+        if (_completed.Count > completed)
+        {
+            EmitSignal(SignalName.QuestsChanged);
+        }
     }
 
     private void OnNamedEvent(NamedEvent evt)
