@@ -96,7 +96,8 @@ public partial class SaveManager : Node
 
     private readonly SaveableSet _saveables = new();
 
-    // SaveKey to entry, from the last save or load.
+    // SaveKey to entry, from the last save or load. Entries are copied on the way in and out,
+    // because a saveable may hand over, or keep, the containers it plays with.
     private Godot.Collections.Dictionary<string, Variant> _data = [];
 
     // The last background write. Each one starts after the one before, so two saves never
@@ -179,9 +180,8 @@ public partial class SaveManager : Node
             return false;
         }
 
-        // The worker gets a copy: the held data may change while it encodes.
         var path = write.Path;
-        var file = write.File.Duplicate(true);
+        var file = write.File;
         var keepBackup = KeepBackup;
         var task = _writes.ContinueWith(_ => Write(path, file, keepBackup), TaskScheduler.Default);
         _writes = task;
@@ -255,7 +255,7 @@ public partial class SaveManager : Node
         {
             try
             {
-                _data[key] = saveable.Save();
+                _data[key] = saveable.Save().Duplicate(true);
             }
             catch (Exception e)
             {
@@ -521,7 +521,7 @@ public partial class SaveManager : Node
 
         try
         {
-            saveable.Load(SaveFile.ToStringDictionary(entry, $"The entry '{key}'"));
+            saveable.Load(SaveFile.ToStringDictionary(entry, $"The entry '{key}'").Duplicate(true));
             return true;
         }
         catch (Exception e)
@@ -569,7 +569,7 @@ public partial class SaveManager : Node
             path = GetGlobalSlotPath(slot);
             foreach (var (key, saveable) in CollectSaveables())
             {
-                data[key] = saveable.Save();
+                data[key] = saveable.Save().Duplicate(true);
             }
         }
         catch (Exception e)
@@ -584,8 +584,10 @@ public partial class SaveManager : Node
             [SaveFile.FormatKey] = SaveFile.Format,
             [SaveFile.VersionKey] = Version,
             [SaveFile.SavedAtKey] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-            [SaveFile.MetadataKey] = metadata ?? [],
-            [SaveFile.DataKey] = data,
+            // Copies, because SaveAsync encodes the file while the game goes on. The entries in
+            // the data are never changed, only replaced, so copying the outer one is enough.
+            [SaveFile.MetadataKey] = metadata?.Duplicate(true) ?? [],
+            [SaveFile.DataKey] = data.Duplicate(),
         };
         return (path, file);
     }

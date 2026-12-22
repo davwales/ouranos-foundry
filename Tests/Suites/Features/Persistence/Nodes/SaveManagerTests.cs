@@ -869,6 +869,112 @@ public class SaveManagerTests
         return node;
     }
 
+    // ---- Saveables that hand over their own containers ----
+
+    [TestCase]
+    public void RestoreAll_WhenASaveableReturnedItsLiveArray_BringsBackTheSavedItems()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var inventory = new LiveInventory { Items = ["sword"] };
+        manager.Register(inventory);
+        manager.Save(Slot).ShouldBeTrue();
+
+        // Act: twice, because loading must not hand out the held array either.
+        inventory.Items.Add("gold");
+        manager.RestoreAll().ShouldBeTrue();
+        var first = inventory.Items.ToString();
+        inventory.Items.Add("gems");
+        manager.RestoreAll().ShouldBeTrue();
+
+        // Assert
+        first.ShouldBe("[\"sword\"]");
+        inventory.Items.ToString().ShouldBe("[\"sword\"]");
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void RestoreAll_AfterLoad_BringsBackTheLoadedItems()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var inventory = new LiveInventory { Items = ["sword"] };
+        manager.Register(inventory);
+        manager.Save(Slot).ShouldBeTrue();
+        manager.Load(Slot).ShouldBeTrue();
+
+        // Act
+        inventory.Items.Add("gold");
+        manager.RestoreAll().ShouldBeTrue();
+
+        // Assert
+        inventory.Items.ToString().ShouldBe("[\"sword\"]");
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void RestoreAll_AfterCapture_BringsBackTheCapturedItems()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var inventory = new LiveInventory { Items = ["sword"] };
+        manager.Register(inventory);
+        manager.Capture().ShouldBeTrue();
+
+        // Act
+        inventory.Items.Add("gold");
+        manager.RestoreAll().ShouldBeTrue();
+
+        // Assert
+        inventory.Items.ToString().ShouldBe("[\"sword\"]");
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public async Task SaveAsync_WhenTheGameGoesOnMeanwhile_WritesTheStateItWasAskedFor()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var inventory = new LiveInventory { Items = ["sword"] };
+        manager.Register(inventory);
+        var metadata = new Godot.Collections.Dictionary<string, Variant> { ["level"] = 1 };
+
+        // Act
+        var saving = manager.SaveAsync(Slot, metadata);
+        inventory.Items.Add("gold");
+        metadata["level"] = 2;
+        manager.Capture();
+        (await saving).ShouldBeTrue();
+        manager.Load(Slot).ShouldBeTrue();
+
+        // Assert
+        inventory.Items.ToString().ShouldBe("[\"sword\"]");
+        manager.GetSlotInfo(Slot).ShouldNotBeNull().Metadata["level"].AsInt32().ShouldBe(1);
+
+        Cleanup(root, directory);
+    }
+
+    // Saves the array it plays with and keeps the one it is given, as a script easily does.
+    private sealed class LiveInventory : ISaveable
+    {
+        public Godot.Collections.Array Items { get; set; } = [];
+
+        public string SaveKey => "inventory";
+
+        public Godot.Collections.Dictionary<string, Variant> Save()
+        {
+            return new() { ["items"] = Items };
+        }
+
+        public void Load(Godot.Collections.Dictionary<string, Variant> data)
+        {
+            Items = data["items"].AsGodotArray();
+        }
+    }
+
     private sealed class Settings : ISaveable
     {
         public double Volume { get; set; }
