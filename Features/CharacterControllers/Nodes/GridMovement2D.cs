@@ -59,15 +59,13 @@ public partial class GridMovement2D : MovementProfile2D
 
     public override void Enter(CharacterController2D body)
     {
-        body.Velocity = Vector2.Zero;
-        CurrentCell = WorldToCell(body.GlobalPosition);
-        body.GlobalPosition = CellToWorld(CurrentCell);
-        IsMoving = false;
-        ClearRoute();
+        SnapToCell(body);
     }
 
     public override void Move(CharacterController2D body, MovementInput input, double delta)
     {
+        SnapIfPlaced(body);
+
         // In steps, so that leftover distance carries into the next step of a chain.
         var budget = Speed * (float)delta;
         while (IsMoving || TryStartStep(body, input))
@@ -78,8 +76,7 @@ public partial class GridMovement2D : MovementProfile2D
 
             if (_stepProgress < 1f - Mathf.Epsilon)
             {
-                var from = CellToWorld(CurrentCell);
-                body.GlobalPosition = from.Lerp(CellToWorld(_nextCell), _stepProgress);
+                body.GlobalPosition = StepPosition();
                 return;
             }
 
@@ -87,6 +84,7 @@ public partial class GridMovement2D : MovementProfile2D
             IsMoving = false;
             body.GlobalPosition = CellToWorld(CurrentCell);
             EmitSignal(SignalName.CellReached, CurrentCell);
+            SnapIfPlaced(body);
 
             if (budget <= 0)
             {
@@ -121,6 +119,34 @@ public partial class GridMovement2D : MovementProfile2D
     public Vector2 CellToWorld(Vector2I cell)
     {
         return Origin + (cell + new Vector2(0.5f, 0.5f)) * CellSize;
+    }
+
+    private void SnapToCell(CharacterController2D body)
+    {
+        body.Velocity = Vector2.Zero;
+        CurrentCell = WorldToCell(body.GlobalPosition);
+        body.GlobalPosition = CellToWorld(CurrentCell);
+        IsMoving = false;
+        ClearRoute();
+    }
+
+    // Something else moved the body since the last tick (a spawn, a door, a respawn), so its
+    // cell is no longer CurrentCell. Within half a cell it still is, which leaves room for
+    // rounding under a transformed parent.
+    private void SnapIfPlaced(CharacterController2D body)
+    {
+        var halfCell = Mathf.Min(CellSize.X, CellSize.Y) / 2f;
+        if (body.GlobalPosition.DistanceTo(StepPosition()) > halfCell)
+        {
+            SnapToCell(body);
+        }
+    }
+
+    // Where this profile last put the body.
+    private Vector2 StepPosition()
+    {
+        var from = CellToWorld(CurrentCell);
+        return IsMoving ? from.Lerp(CellToWorld(_nextCell), _stepProgress) : from;
     }
 
     private bool TryStartStep(CharacterController2D body, MovementInput input)
