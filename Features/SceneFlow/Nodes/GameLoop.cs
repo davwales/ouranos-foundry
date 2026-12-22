@@ -58,6 +58,10 @@ public partial class GameLoop : StateMachine
     private SceneManager? _subscribed;
     private bool _sceneQueued;
 
+    // The state the scene on screen belongs to. A scene no state names, such as the next
+    // level, belongs to the state whose scene it replaced.
+    private StringName? _sceneOwner;
+
     public GameLoop()
     {
         // Runs while the game is paused, to resume it and to drive the pause menu.
@@ -313,9 +317,14 @@ public partial class GameLoop : StateMachine
         }
 
         _sceneQueued = false;
-        if (Scenes.CurrentScene is { } current && ScenePaths.AreSame(path, current.SceneFilePath))
+        if (
+            CurrentState is GameLoopState state
+            && Scenes.CurrentScene is { } current
+            && (state.Name == _sceneOwner || ScenePaths.AreSame(path, current.SceneFilePath))
+        )
         {
-            (CurrentState as GameLoopState)?.OnSceneReady(current);
+            _sceneOwner = state.Name;
+            state.OnSceneReady(current);
             return;
         }
 
@@ -333,7 +342,12 @@ public partial class GameLoop : StateMachine
             && Scenes.CurrentScene is { } scene
         )
         {
+            _sceneOwner = state.Name;
             state.OnSceneReady(scene);
+        }
+        else if (StateOwning(path) is { } owner)
+        {
+            _sceneOwner = owner.Name;
         }
     }
 
@@ -365,8 +379,9 @@ public partial class GameLoop : StateMachine
     /// </summary>
     private void RollBack(string failedScene)
     {
-        var owner = StateOwning(Scenes.CurrentScene?.SceneFilePath);
-        var target = owner?.Name ?? new StringName(BootState);
+        var target = _sceneOwner
+            ?? StateOwning(Scenes.CurrentScene?.SceneFilePath)?.Name
+            ?? new StringName(BootState);
         if (CurrentState?.Name == target)
         {
             return;
