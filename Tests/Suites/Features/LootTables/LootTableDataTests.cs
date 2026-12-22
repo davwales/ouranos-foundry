@@ -479,4 +479,51 @@ public class LootTableDataTests
         probA.Probability.ShouldBe(1.0f, tolerance: 0.001f);
         probB.Probability.ShouldBe(0.0f, tolerance: 0.001f);
     }
+
+    [TestCase]
+    public void Roll_WhenNothingIsPickedWithNoDuplicates_CanPickNothingAgain()
+    {
+        // Arrange
+        var table = MakeTable(
+            minRolls: 3,
+            maxRolls: 3,
+            allowDuplicates: false,
+            entries: [new EmptyLootEntry { Id = "nothing" }]
+        );
+        var empty = new List<LootTableData>();
+        var context = new RollContext { OnEmptyDropSelected = empty.Add };
+
+        // Act
+        table.Roll(new SeededRng(42), context);
+
+        // Assert
+        empty.Count.ShouldBe(3);
+    }
+
+    [TestCase]
+    public void Roll_WhenNothingIsLikelyWithNoDuplicates_MostlyDropsNothing()
+    {
+        // Arrange
+        var table = MakeTable(
+            minRolls: 3,
+            maxRolls: 3,
+            allowDuplicates: false,
+            entries:
+            [
+                new EmptyLootEntry { Id = "nothing", Weight = 90f },
+                MakeItemEntry("sword", 5f, new Resource()),
+                MakeItemEntry("shield", 5f, new Resource()),
+            ]
+        );
+
+        // Act
+        var drops = Enumerable
+            .Range(0, 1000)
+            .Select(seed => table.Roll(new SeededRng((ulong)seed)));
+        var counts = drops.Select(drop => drop.Count).ToList();
+
+        // Assert: 0.9³ is 73% empty, and each item still drops at most once.
+        counts.Count(count => count == 0).ShouldBeInRange(650, 800);
+        counts.Max().ShouldBeLessThanOrEqualTo(2);
+    }
 }
