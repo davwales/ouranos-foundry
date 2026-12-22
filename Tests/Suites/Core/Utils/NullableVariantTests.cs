@@ -28,4 +28,18 @@ public class NullableVariantTests
         variant.AsGodotObject().ShouldBe(node);
         node.Free();
     }
+
+    [TestCase]
+    public void From_FreedObject_ReturnsNil()
+    {
+        // Arrange
+        var node = new Node();
+        node.Free();
+
+        // Act
+        var variant = NullableVariant.From(node);
+
+        // Assert
+        variant.VariantType.ShouldBe(Variant.Type.Nil);
+    }
 }

@@ -1494,4 +1494,50 @@ public class HealthComponentTests
 
         root.Free();
     }
+
+    // ---- Freed sources ----
+
+    [TestCase]
+    public void Damage_WhenTheSourceWasFreed_ReportsTheDeathWithoutASource()
+    {
+        // Arrange: a poison outlives the enemy that applied it.
+        var (root, component) = CreateComponent();
+        component._Ready();
+        var enemy = new Node();
+        enemy.Free();
+        var log = new List<string>();
+        component.HealthDecreased += (amount, _, source, _) =>
+            log.Add($"Decreased({amount},{(source is null ? "null" : "source")})");
+        component.HealthChanged += (current, _) => log.Add($"Changed({current})");
+        component.HealthDepleted += () => log.Add("Depleted");
+
+        // Act
+        component.Damage(100f, enemy);
+
+        // Assert
+        log.ShouldBe(["Decreased(100,null)", "Changed(0)", "Depleted"]);
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void Heal_WhenTheSourceWasFreed_ReportsTheHealing()
+    {
+        // Arrange
+        var (root, component) = CreateComponent(startingHealth: 50f);
+        component._Ready();
+        var healer = new Node();
+        healer.Free();
+        var healed = 0f;
+        component.HealthIncreased += (amount, _, _) => healed += amount;
+
+        // Act
+        component.Heal(10f, healer);
+
+        // Assert
+        healed.ShouldBe(10f);
+        component.CurrentHealth.ShouldBe(60f);
+
+        root.Free();
+    }
 }
