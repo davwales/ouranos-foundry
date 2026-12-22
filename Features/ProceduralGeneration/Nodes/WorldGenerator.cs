@@ -116,15 +116,22 @@ public partial class WorldGenerator : Node, ISaveable
 
         _chunkJobSlots = new SemaphoreSlim(Math.Max(1, MaxConcurrentChunkJobs));
         GenerateBlueprint();
+        ConnectChunkManager();
 
-        if (ChunkManager is not null)
+        var chunkConfig = ResolvedChunkConfig;
+        ChunkManager?.SetViewDistance(chunkConfig.ViewDistance);
+        ChunkManager?.SetChunkSize(chunkConfig.ChunkSizeTiles, chunkConfig.TilePixelSize);
+    }
+
+    public override void _EnterTree()
+    {
+        // _Ready runs only once, so reconnect when the generator is re-added to the tree.
+        if (IsNodeReady())
         {
-            ChunkManager.RequestChunkGeneration += OnChunkGenerationRequested;
-            ChunkManager.RequestChunkUnload += OnChunkUnloadRequested;
+            ConnectChunkManager();
 
-            var chunkConfig = ResolvedChunkConfig;
-            ChunkManager.SetViewDistance(chunkConfig.ViewDistance);
-            ChunkManager.SetChunkSize(chunkConfig.ChunkSizeTiles, chunkConfig.TilePixelSize);
+            // Leaving cancelled the chunks in flight, which the manager counts as requested.
+            ChunkManager?.RequestAgain();
         }
     }
 
@@ -155,13 +162,29 @@ public partial class WorldGenerator : Node, ISaveable
     {
         if (WorldState.IsBlueprintGenerated)
         {
-            return true;
+            if (Definitions is not null)
+            {
+                return true;
+            }
+
+            // Another generator filled it: Godot caches a scene's sub-resources, so a reloaded
+            // scene gets the WorldState of the instance before it.
+            ReplaceWorldState();
         }
 
         return BuildBlueprint("Generating world blueprint...", (config, definitions) =>
             BlueprintPipeline?.RunPasses(config, definitions, WorldState, LogLevel)
         )
             is null;
+    }
+
+    private void ConnectChunkManager()
+    {
+        if (ChunkManager is not null)
+        {
+            ChunkManager.RequestChunkGeneration += OnChunkGenerationRequested;
+            ChunkManager.RequestChunkUnload += OnChunkUnloadRequested;
+        }
     }
 
     // Validates, snapshots the definitions and fills WorldState. Returns the error, or null
