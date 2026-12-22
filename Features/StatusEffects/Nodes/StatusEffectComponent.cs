@@ -26,6 +26,10 @@ public partial class StatusEffectComponent : Node, ISaveable
     private const string RemainingKey = "remaining";
     private const string SinceTickKey = "since_tick";
 
+    // The fraction of an interval a tick may come early. Summed frame times fall just short of
+    // the interval, and the tick due on the expiry has no later frame to fire in.
+    private const double TickTolerance = 1e-3;
+
     /// <summary>
     /// The key a <c>SaveManager</c> stores this component under. Empty: its node path.
     /// </summary>
@@ -399,7 +403,8 @@ public partial class StatusEffectComponent : Node, ISaveable
         if (definition.TickInterval > 0)
         {
             effect.TimeSinceTick += elapsed;
-            while (effect.IsActive && effect.TimeSinceTick >= definition.TickInterval)
+            var due = definition.TickInterval * (1 - TickTolerance);
+            while (effect.IsActive && effect.TimeSinceTick >= due)
             {
                 effect.TimeSinceTick -= definition.TickInterval;
                 definition.OnTicked(this, effect);
