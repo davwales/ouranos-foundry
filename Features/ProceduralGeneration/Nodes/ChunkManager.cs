@@ -35,7 +35,7 @@ public partial class ChunkManager : Node
 
     public override void _Process(double delta)
     {
-        if (Player is null)
+        if (!IsInstanceValid(Player))
         {
             return;
         }
@@ -100,6 +100,15 @@ public partial class ChunkManager : Node
     public void ResetTracking()
     {
         _activeChunks.Clear();
+        _currentPlayerChunk = NoChunk;
+    }
+
+    /// <summary>
+    /// Makes the next <c>_Process</c> request the area around the player again and unload what
+    /// is no longer in it.
+    /// </summary>
+    internal void RequestAgain()
+    {
         _currentPlayerChunk = NoChunk;
     }
 
