@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Core.Resources;
@@ -244,5 +246,97 @@ public partial class Hitbox3DTests
             hit.Amount *= 2;
             return hit;
         }
+    }
+
+    // ---- Overlaps ----
+
+    private static CollisionShape3D CreateShape()
+    {
+        return new CollisionShape3D { Shape = new SphereShape3D { Radius = 5f } };
+    }
+
+    /// <summary>
+    /// In the tree and settled in the physics space: an inactive hitbox on a pivot, reaching
+    /// right, and a target on either side of it.
+    /// </summary>
+    private static async Task<(
+        Node3D World,
+        Node3D Pivot,
+        Hitbox3D Hitbox,
+        List<string> Hits
+    )> CreateMelee()
+    {
+        var world = new Node3D();
+        foreach (var (name, x) in new[] { ("Left", -50f), ("Right", 50f) })
+        {
+            var target = new Node3D { Name = name, Position = new Vector3(x, 0f, 0f) };
+            var hurtbox = new Hurtbox3D();
+            hurtbox.AddChild(CreateShape());
+            target.AddChild(hurtbox);
+            world.AddChild(target);
+        }
+
+        var hitbox = new Hitbox3D { Position = new Vector3(50f, 0f, 0f) }.With(
+            Hitbox3D.PropertyName.StartActive,
+            false
+        );
+        hitbox.AddChild(CreateShape());
+        var pivot = new Node3D();
+        pivot.AddChild(hitbox);
+        world.AddChild(pivot);
+        var hits = new List<string>();
+        hitbox.HitLanded += hit => hits.Add(((Node)hit.Hurtbox!).GetParent().Name);
+
+        Tree.Root.AddChild(world);
+        for (var i = 0; i < 3; i++)
+        {
+            await Tree.ToSignal(Tree, SceneTree.SignalName.PhysicsFrame);
+        }
+
+        return (world, pivot, hitbox, hits);
+    }
+
+    private static SceneTree Tree => (SceneTree)Engine.GetMainLoop();
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Activate_RightAfterTurning_HitsOnlyWhatIsInReachNow(bool inPhysicsFrame)
+    {
+        // Arrange
+        var (world, pivot, hitbox, hits) = await CreateMelee();
+        hitbox.Activate();
+        await TestWait.Until(() => hits.Count == 1);
+        hits.Clear();
+        await Tree.ToSignal(
+            Tree,
+            inPhysicsFrame ? SceneTree.SignalName.PhysicsFrame : SceneTree.SignalName.ProcessFrame
+        );
+
+        // Act
+        pivot.Rotation = new Vector3(0f, Mathf.Pi, 0f);
+        hitbox.Activate(0.1);
+        await TestWait.Until(() => !hitbox.IsActive);
+
+        // Assert
+        hits.ShouldBe(["Left"]);
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task Activate_ForLessThanAPhysicsFrame_StillHitsWhatItOverlaps()
+    {
+        // Arrange
+        var (world, _, hitbox, hits) = await CreateMelee();
+        await Tree.ToSignal(Tree, SceneTree.SignalName.ProcessFrame);
+
+        // Act
+        hitbox.Activate(0.001);
+        await TestWait.Until(() => !hitbox.IsActive);
+
+        // Assert
+        hits.ShouldBe(["Right"]);
+
+        world.Free();
     }
 }

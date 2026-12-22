@@ -59,6 +59,16 @@ public static class HitRules
             && (source == node || source.IsAncestorOf(node));
     }
 
+    /// <summary>
+    /// The first physics frame in which an area's overlaps are those of its position now.
+    /// They come from the physics step that ends each frame, so until then they are those of
+    /// wherever it was before it was moved.
+    /// </summary>
+    internal static ulong FirstFrameWithOverlapsFromNow()
+    {
+        return Engine.GetPhysicsFrames() + (Engine.IsInPhysicsFrame() ? 1ul : 2ul);
+    }
+
     private static bool IsNeutral(StringName? team)
     {
         return team is null || team.IsEmpty;
