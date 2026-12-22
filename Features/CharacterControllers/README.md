@@ -88,7 +88,7 @@ Input applies `Thrust / Mass` as acceleration, and the velocity persists between
 
 ### GridMovement2D
 
-- Characters stand on cell centres. `Origin` is the world position of the top-left corner of cell (0, 0). `Enter` snaps the body to the centre of the cell it is in.
+- Characters stand on cell centres. `Origin` is the world position of the top-left corner of cell (0, 0). `Enter` snaps the body to the centre of the cell it is in, and so does the next tick after you set the body's position yourself (a spawn, a door, a respawn), dropping the step it was taking. A `MoveTo` goes on from there.
 - A step starts only from a cell centre and always finishes. Held input chains steps without a hitch. `Speed` is in cells per second.
 - Without `AllowDiagonal` the dominant axis of the input wins. With it there are eight directions, and a diagonal step takes as long as an orthogonal one.
 - **Collision needs no setup:** before each step the body's own collision shape is tested against the next cell (`TestMove`), so `TileMapLayer` collision and static bodies block it. A blocked step doesn't start. Make the shape a little smaller than a cell.
