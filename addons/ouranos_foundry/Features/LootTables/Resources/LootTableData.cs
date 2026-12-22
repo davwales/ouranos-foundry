@@ -29,6 +29,10 @@ public partial class LootTableData : Resource
     [Export]
     public int MaxRolls { get; set; } = 1;
 
+    /// <summary>
+    /// Whether one <c>Roll</c> may pick an entry more than once. An <c>EmptyLootEntry</c>
+    /// always can be, so "nothing" stays as likely on every roll.
+    /// </summary>
     [Export]
     public bool AllowDuplicates { get; set; }
 
@@ -92,7 +96,7 @@ public partial class LootTableData : Resource
 
             results.AddRange(entry.Resolve(derivedRng, context));
 
-            if (!AllowDuplicates)
+            if (!AllowDuplicates && entry is not EmptyLootEntry)
             {
                 consumedEntries.Add(entry);
             }
