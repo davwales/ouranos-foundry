@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using GdUnit4;
 using Godot;
 using Ouranos.Foundry.Core.Types;
@@ -512,6 +513,65 @@ public class QuestTrackerTests
 
         // Assert
         tracker.GetActiveQuests().ShouldBeEmpty();
+
+        tracker.Free();
+    }
+
+    // Loading completes such a quest at the end of the frame, once everything has loaded.
+    private static async Task NextFrame()
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+    }
+
+    [TestCase]
+    public async Task Load_WhenSavedOnTheLastObjective_CompletesTheQuestAfterwards()
+    {
+        // Arrange: an autosave on ObjectiveCompleted, which fires before the quest completes.
+        var hunt = MakeHunt();
+        var (tracker, _) = CreateTracker();
+        Godot.Collections.Dictionary<string, Variant>? autosave = null;
+        tracker.ObjectiveCompleted += (_, _) => autosave = tracker.Save();
+        tracker.Start(hunt);
+        tracker.Report("item_collected", "herb");
+        tracker.Report("enemy_defeated", "wolf");
+        tracker.Report("enemy_defeated", "wolf");
+        var (restored, log) = CreateTracker(autoStart: false, hunt);
+
+        // Act
+        restored.Load(autosave.ShouldNotBeNull());
+        var whileLoading = log.ToArray();
+        await NextFrame();
+
+        // Assert
+        whileLoading.ShouldBe(["Changed"]);
+        log.ShouldBe(["Changed", "Completed(hunt)", "Changed"]);
+        restored.IsCompleted("hunt").ShouldBeTrue();
+        restored.IsActive("hunt").ShouldBeFalse();
+
+        tracker.Free();
+        restored.Free();
+    }
+
+    [TestCase]
+    public async Task Load_WhenATargetWasLoweredBelowTheProgress_CompletesTheQuest()
+    {
+        // Arrange
+        var hunt = MakeHunt();
+        var (tracker, _) = CreateTracker(autoStart: false, hunt);
+        tracker.Start(hunt);
+        tracker.Report("item_collected", "herb");
+        tracker.Report("enemy_defeated", "wolf");
+        var data = tracker.Save();
+        hunt.Objectives[0].Target = 1;
+
+        // Act
+        tracker.Load(data);
+        await NextFrame();
+
+        // Assert
+        tracker.IsCompleted("hunt").ShouldBeTrue();
 
         tracker.Free();
     }
