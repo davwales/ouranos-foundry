@@ -429,4 +429,132 @@ public class GridMovement2DTests
 
         world.Free();
     }
+
+    // ---- Positioned from code ----
+
+    [TestCase]
+    public async Task Move_AfterTheBodyWasPlacedElsewhere_WalksOnFromThere()
+    {
+        // Arrange: a wall between the old place and the new one.
+        var world = new PhysicsTestWorld();
+        var (body, grid, reached) = Create(world);
+        BlockCell(world, grid, new Vector2I(5, 0));
+        await PhysicsTestWorld.EnterPhysicsFrame();
+
+        // Act
+        body.GlobalPosition = new Vector2(165f, 5f);
+        body.SetMoveDirection(Vector2.Right);
+        PhysicsTestWorld.Tick(body);
+        var firstTick = body.Position;
+        PhysicsTestWorld.Tick(body, TicksPerStep - 1);
+
+        // Assert
+        firstTick.X.ShouldBe(168f + 1.6f, 0.01f);
+        firstTick.Y.ShouldBe(8f, 0.01f);
+        grid.CurrentCell.ShouldBe(new Vector2I(11, 0));
+        reached.ShouldBe([new Vector2I(11, 0)]);
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task Move_WhenPlacedElsewhereMidStep_DropsTheStep()
+    {
+        // Arrange
+        var world = new PhysicsTestWorld();
+        var (body, grid, reached) = Create(world);
+        await PhysicsTestWorld.EnterPhysicsFrame();
+        body.SetMoveDirection(Vector2.Right);
+        PhysicsTestWorld.Tick(body, TicksPerStep / 2);
+
+        // Act
+        body.Stop();
+        body.GlobalPosition = grid.CellToWorld(new Vector2I(20, 3));
+        PhysicsTestWorld.Tick(body, TicksPerStep);
+
+        // Assert
+        body.Position.ShouldBe(grid.CellToWorld(new Vector2I(20, 3)));
+        grid.IsMoving.ShouldBeFalse();
+        reached.ShouldBeEmpty();
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task MoveTo_WhenPlacedElsewhereOnTheWay_StillReachesTheTarget()
+    {
+        // Arrange
+        var world = new PhysicsTestWorld();
+        var (body, grid, _) = Create(world);
+        var target = new Vector2I(4, 2);
+        await PhysicsTestWorld.EnterPhysicsFrame();
+        body.MoveTo(grid.CellToWorld(target));
+        PhysicsTestWorld.Tick(body, TicksPerStep);
+
+        // Act
+        body.GlobalPosition = grid.CellToWorld(new Vector2I(8, 2));
+        PhysicsTestWorld.Tick(body, 5 * TicksPerStep);
+
+        // Assert
+        grid.CurrentCell.ShouldBe(target);
+        body.Position.ShouldBe(grid.CellToWorld(target));
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task CellReached_WhenTheHandlerWarpsTheBody_WalksOnFromTheExit()
+    {
+        // Arrange: cell (1, 0) is a door to (30, 0). Faster than a cell per tick, so the
+        // step after the warp starts in the same tick.
+        var world = new PhysicsTestWorld();
+        var (body, grid, reached) = Create(world, speed: 90f);
+        grid.CellReached += cell =>
+        {
+            if (cell == new Vector2I(1, 0))
+            {
+                body.GlobalPosition = grid.CellToWorld(new Vector2I(30, 0));
+            }
+        };
+        await PhysicsTestWorld.EnterPhysicsFrame();
+
+        // Act
+        body.SetMoveDirection(Vector2.Right);
+        PhysicsTestWorld.Tick(body, 2);
+
+        // Assert
+        reached.ShouldBe([new Vector2I(1, 0), new Vector2I(31, 0), new Vector2I(32, 0)]);
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task Move_UnderATransformedParent_FinishesItsSteps()
+    {
+        // Arrange: global positions no longer survive a round trip through the parent exactly.
+        var world = new PhysicsTestWorld();
+        var parent = world.Add(
+            new Node2D
+            {
+                Position = new Vector2(1234.567f, -89.01f),
+                Rotation = 0.3f,
+                Scale = new Vector2(1.7f, 1.7f),
+            }
+        );
+        var grid = new GridMovement2D();
+        var body = PhysicsTestWorld.CreateController(grid);
+        parent.AddChild(body);
+        body.SetPhysicsProcess(false);
+        var start = grid.CurrentCell;
+        await PhysicsTestWorld.EnterPhysicsFrame();
+
+        // Act
+        body.SetMoveDirection(Vector2.Right);
+        PhysicsTestWorld.Tick(body, 3 * TicksPerStep);
+
+        // Assert
+        grid.CurrentCell.ShouldBe(start + new Vector2I(3, 0));
+
+        world.Free();
+    }
 }
