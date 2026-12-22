@@ -466,6 +466,35 @@ public class StatusEffectComponentTests
         component.Free();
     }
 
+    [TestCase(10f, 1f, 60, 10)]
+    [TestCase(3f, 1f, 144, 3)]
+    [TestCase(1f, 0.1f, 60, 10)]
+    [TestCase(3f, 0.3f, 75, 10)]
+    [TestCase(1f, 0.1f, 1, 10)]
+    public void Advance_AtAnyFrameRate_FiresTheTickDueOnTheExpiry(
+        float duration,
+        float tickInterval,
+        int framesPerSecond,
+        int expectedTicks
+    )
+    {
+        // Arrange
+        var (component, log) = CreateComponent();
+        component.ApplyEffect(MakeEffect(duration: duration, tickInterval: tickInterval));
+
+        // Act: a second longer than the effect lasts.
+        for (var frame = 0; frame < (duration + 1) * framesPerSecond; frame++)
+        {
+            component.Advance(1.0 / framesPerSecond);
+        }
+
+        // Assert
+        log.FindAll(entry => entry == "Ticked(rage)").Count.ShouldBe(expectedTicks);
+        log[^1].ShouldBe("Removed(rage,Expired)");
+
+        component.Free();
+    }
+
     [TestCase]
     public void Advance_WhenDeltaOvershootsExpiry_TicksOnlyUpToExpiry()
     {
