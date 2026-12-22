@@ -135,7 +135,7 @@ public partial class InteractionPrompt : Control
         AddChild(box);
         box.SetAnchorsAndOffsetsPreset(LayoutPreset.Center, LayoutPresetMode.Minsize);
         box.GrowHorizontal = GrowDirection.Both;
-        if (GetParent() is not Container && Size == Vector2.Zero)
+        if (ControlPlacement.IsUnplaced(this))
         {
             SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom, LayoutPresetMode.Minsize, 48);
         }
