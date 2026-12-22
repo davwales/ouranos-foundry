@@ -814,4 +814,108 @@ public class WorldGeneratorTests
         sourceRoot.Free();
         root.Free();
     }
+
+    // ---- Reloading the scene and leaving the tree ----
+
+    private static Node AddToTree(Node root)
+    {
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(root);
+        return root;
+    }
+
+    [TestCase]
+    public async Task Ready_WhenTheSceneIsReloaded_GeneratesAWorldOfItsOwn()
+    {
+        // Arrange: a scene's sub-resources are cached, so both instances export one WorldState.
+        var shared = new WorldState { Seed = 7, Size = 200 };
+        var config = new ChunkConfig { ViewDistance = 0 };
+        var (oldRoot, old, _) = CreateGenerator(config, Vector2.Zero, MakeRealBlueprintPipeline());
+        old.With(WorldGenerator.PropertyName.WorldState, shared);
+        AddToTree(oldRoot);
+        var (root, generator, _) = CreateGenerator(
+            config,
+            Vector2.Zero,
+            MakeRealBlueprintPipeline()
+        );
+        generator.With(WorldGenerator.PropertyName.WorldState, shared);
+
+        // Act
+        AddToTree(root);
+        await TestWait.Until(() => generator.IsChunkReady(Vector2I.Zero));
+
+        // Assert
+        generator.Definitions.ShouldNotBeNull();
+        generator.WorldState.ShouldNotBeSameAs(old.WorldState);
+        generator.WorldState.Seed.ShouldBe(7ul);
+        generator.WorldState.Regions.Count.ShouldBe(old.WorldState.Regions.Count);
+
+        oldRoot.Free();
+        root.Free();
+    }
+
+    [TestCase]
+    public async Task EnterTree_AfterLeavingIt_StreamsChunksAgain()
+    {
+        // Arrange
+        var (root, generator, manager) = CreateGenerator(
+            new ChunkConfig { ViewDistance = 0 },
+            Vector2.Zero
+        );
+        AddToTree(root);
+        await TestWait.Until(() => generator.IsChunkReady(Vector2I.Zero));
+
+        // Act
+        root.GetParent().RemoveChild(root);
+        AddToTree(root);
+        manager.Player!.Position = new Vector2(16 * 5, 0);
+        await TestWait.Until(() => generator.IsChunkReady(new Vector2I(5, 0)));
+
+        // Assert
+        generator.IsChunkReady(Vector2I.Zero).ShouldBeFalse();
+
+        root.Free();
+    }
+
+    [TestCase]
+    public async Task EnterTree_WhenLeavingCancelledAChunk_GeneratesItAgain()
+    {
+        // Arrange
+        var gate = new GatedTestPass();
+        var (root, generator, _) = CreateGenerator(
+            new ChunkConfig { ViewDistance = 0 },
+            Vector2.Zero,
+            generationPipeline: MakeGenerationPipeline(gate)
+        );
+        AddToTree(root);
+        await TestWait.Until(() => gate.Entered.IsSet);
+
+        // Act
+        root.GetParent().RemoveChild(root);
+        gate.Release.Set();
+        AddToTree(root);
+        await TestWait.Until(() => generator.IsChunkReady(Vector2I.Zero));
+
+        // Assert
+        gate.EnteredCount.ShouldBe(2);
+
+        root.Free();
+    }
+
+    [TestCase]
+    public void ChunkManagerProcess_WhenThePlayerWasFreed_RequestsNothing()
+    {
+        // Arrange
+        var (root, _, manager) = CreateGenerator(new ChunkConfig(), Vector2.Zero);
+        var requests = 0;
+        manager.RequestChunkGeneration += _ => requests++;
+        manager.Player!.Free();
+
+        // Act
+        manager._Process(0);
+
+        // Assert
+        requests.ShouldBe(0);
+
+        root.Free();
+    }
 }
