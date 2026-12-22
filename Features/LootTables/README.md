@@ -10,7 +10,7 @@ Weighted, deterministic loot rolling authored as Godot resources.
 | `LootTableEntry` | Resource (abstract) | Base entry with `Id`, `DisplayName`, `Weight`. |
 | `ItemLootEntry` | Resource | Drops `Item` × random `MinQuantity..MaxQuantity`. |
 | `SubTableLootEntry` | Resource | Rolls another table; optional `MinRollsOverride`/`MaxRollsOverride` (`-1` = use the sub-table's own). |
-| `EmptyLootEntry` | Resource | Explicit "nothing" outcome. Produces no `LootResult`; `LootTableRoller` emits `EmptyDropSelected` instead. |
+| `EmptyLootEntry` | Resource | Explicit "nothing" outcome, which every roll can pick, `AllowDuplicates` or not. Produces no `LootResult`; `LootTableRoller` emits `EmptyDropSelected` instead. |
 | `LootResult` | Resource | One result: `Item` + `Quantity`. |
 | `LootTableRoller` | Node | Scene-friendly wrapper; emits `TableRolled`, and `EmptyDropSelected` with the (sub-)table that picked an empty entry. Swap tables at runtime with `SetTable()`. Owns a seeded stream for `Roll()` (`Seed`, `AutoSeed`, `SetSeed()`, `ActiveSeed`). |
 
