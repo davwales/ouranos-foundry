@@ -51,6 +51,7 @@ public partial class Hitbox3D : Area3D
     public delegate void HitLandedEventHandler(HitData hit);
 
     private readonly HitTracker<Hurtbox3D> _tracker = new();
+    private ulong _firstPollFrame;
 
     public bool IsActive => _tracker.IsActive;
 
@@ -66,6 +67,11 @@ public partial class Hitbox3D : Area3D
 
     public override void _PhysicsProcess(double delta)
     {
+        if (IsInsideTree() && Engine.GetPhysicsFrames() < _firstPollFrame)
+        {
+            return;
+        }
+
         if (Monitoring)
         {
             foreach (var area in GetOverlappingAreas())
@@ -86,11 +92,13 @@ public partial class Hitbox3D : Area3D
     /// <summary>
     /// Starts a fresh swing: the hitbox forgets who it already hit. With
     /// <paramref name="duration"/> above 0 it deactivates after that many seconds of
-    /// physics time; otherwise it stays active until <see cref="Deactivate"/>.
+    /// physics time; otherwise it stays active until <see cref="Deactivate"/>. It hits what
+    /// it overlaps where it is now, so move it first.
     /// </summary>
     public void Activate(double duration = 0)
     {
         _tracker.Activate(duration);
+        _firstPollFrame = HitRules.FirstFrameWithOverlapsFromNow();
         SetPhysicsProcess(true);
     }
 
