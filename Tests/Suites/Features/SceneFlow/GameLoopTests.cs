@@ -17,6 +17,7 @@ public class GameLoopTests
     private static string? _game;
     private static string? _gameOver;
     private static string? _unrelated;
+    private static string? _nextLevel;
     private static PackedScene? _pauseMenu;
 
     // A splash without children finishes on its first frame.
@@ -26,6 +27,7 @@ public class GameLoopTests
     private static string GamePath => _game ??= SaveNode("LoopGame");
     private static string GameOverPath => _gameOver ??= SaveNode("LoopGameOver");
     private static string UnrelatedPath => _unrelated ??= SaveNode("LoopUnrelated");
+    private static string NextLevelPath => _nextLevel ??= SaveNode("LoopNextLevel");
 
     private static PackedScene PauseMenu
     {
@@ -429,5 +431,112 @@ public class GameLoopTests
         MainTree.Paused.ShouldBeFalse();
 
         fixture.Container.Free();
+    }
+
+    // ---- Levels the game opened itself ----
+
+    /// <summary>A loop that is Playing, in a level no state names.</summary>
+    private static async Task<Fixture> CreateLoopInTheNextLevel()
+    {
+        var fixture = CreateLoop(currentScene: GamePath);
+        await Settle(fixture.Loop);
+        fixture.Loop.Scenes.ChangeScene(NextLevelPath).ShouldBeTrue();
+        await Settle(fixture.Loop);
+        return fixture;
+    }
+
+    [TestCase]
+    public async Task Resume_InALevelTheGameChangedTo_StaysInIt()
+    {
+        // Arrange
+        var fixture = await CreateLoopInTheNextLevel();
+        var level = fixture.Loop.Scenes.CurrentScene;
+        fixture.Loop.Pause();
+
+        // Act
+        fixture.Loop.Resume();
+        await Settle(fixture.Loop);
+
+        // Assert
+        level.ShouldNotBeNull().SceneFilePath.ShouldBe(NextLevelPath);
+        fixture.Loop.Scenes.CurrentScene.ShouldBe(level);
+        StateOf(fixture.Loop).ShouldBe(GameLoop.PlayingState);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task RestartGame_WhenPausedInALevelTheGameChangedTo_ReloadsThatLevel()
+    {
+        // Arrange
+        var fixture = await CreateLoopInTheNextLevel();
+        var level = fixture.Loop.Scenes.CurrentScene;
+        fixture.Loop.Pause();
+
+        // Act
+        fixture.Loop.RestartGame();
+        await Settle(fixture.Loop);
+
+        // Assert
+        var restarted = fixture.Loop.Scenes.CurrentScene.ShouldNotBeNull();
+        restarted.ShouldNotBe(level);
+        restarted.SceneFilePath.ShouldBe(NextLevelPath);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task EndGame_WhenItsSceneFailsInALevelTheGameChangedTo_ReturnsToThatLevel()
+    {
+        // Arrange
+        var fixture = await CreateLoopInTheNextLevel();
+        ((GameLoopState)fixture.Loop.States[GameLoop.GameOverState]).Configure("user://gone.tscn");
+
+        // Act
+        fixture.Loop.EndGame();
+        await Settle(fixture.Loop);
+
+        // Assert
+        StateOf(fixture.Loop).ShouldBe(GameLoop.PlayingState);
+        fixture.Loop.Scenes.CurrentScene.ShouldNotBeNull().SceneFilePath.ShouldBe(NextLevelPath);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task StartGame_AfterReturningToTheMenuFromAnotherLevel_LoadsTheGameScene()
+    {
+        // Arrange
+        var fixture = await CreateLoopInTheNextLevel();
+        fixture.Loop.ReturnToMainMenu();
+        await Settle(fixture.Loop);
+
+        // Act
+        fixture.Loop.StartGame();
+        await Settle(fixture.Loop);
+
+        // Assert
+        fixture.Loop.Scenes.CurrentScene.ShouldNotBeNull().SceneFilePath.ShouldBe(GamePath);
+
+        fixture.Free();
+    }
+
+    [TestCase]
+    public async Task StartGame_WhileTheMenuIsStillLoading_LoadsTheGameSceneAfterIt()
+    {
+        // Arrange
+        var fixture = CreateLoop(currentScene: GamePath);
+        await Settle(fixture.Loop);
+
+        // Act: back to playing before the menu has replaced the game's scene.
+        fixture.Loop.ReturnToMainMenu();
+        fixture.Loop.StartGame();
+        await Settle(fixture.Loop);
+
+        // Assert
+        StateOf(fixture.Loop).ShouldBe(GameLoop.PlayingState);
+        fixture.Loop.Scenes.CurrentScene.ShouldNotBeNull().SceneFilePath.ShouldBe(GamePath);
+
+        fixture.Free();
     }
 }
