@@ -253,4 +253,44 @@ public class DialogueBoxTests
 
         root.Free();
     }
+
+    // ---- Placement ----
+
+    // A box as a scene holds it, under a screen-sized control.
+    private static (Control Screen, DialogueBox Box) CreatePlaced(Vector2 position, Vector2 size)
+    {
+        var screen = new Control { Size = new Vector2(1152, 648) };
+        var box = new DialogueBox { Position = position, Size = size };
+        screen.AddChild(box);
+        ((SceneTree)Engine.GetMainLoop()).Root.AddChild(screen);
+        return (screen, box);
+    }
+
+    [TestCase(0f)]
+    [TestCase(40f)] // What the editor gives a control added with Add Child Node.
+    public async Task Ready_WhenTheBoxWasNeverPlaced_DocksToTheBottom(float size)
+    {
+        // Arrange / Act
+        var (screen, box) = CreatePlaced(Vector2.Zero, new Vector2(size, size));
+        await NextFrame();
+
+        // Assert
+        box.Size.X.ShouldBe(1152 - 2 * 16);
+        box.GetRect().End.Y.ShouldBe(648 - 16);
+
+        screen.Free();
+    }
+
+    [TestCase]
+    public async Task Ready_WhenTheBoxWasPlaced_StaysThere()
+    {
+        // Arrange / Act
+        var (screen, box) = CreatePlaced(new Vector2(200, 100), new Vector2(600, 400));
+        await NextFrame();
+
+        // Assert
+        box.GetRect().ShouldBe(new Rect2(200, 100, 600, 400));
+
+        screen.Free();
+    }
 }
