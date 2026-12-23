@@ -14,7 +14,11 @@ publish = false
 
 # Every shared version lives here. A crate adds only the features it needs.
 [workspace.dependencies]
+ouranos_effects = { path = "crates/ouranos_effects" }
 ouranos_rng = { path = "crates/ouranos_rng" }
+
+# Only the demos use all of Bevy.
+bevy = { version = "0.20.1", default-features = false }
 
 # The Bevy version here names the branch games follow (.github/workflows/bevy-branch.yml).
 bevy_app = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
@@ -25,6 +29,7 @@ bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"
 bevy_time = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
 bevy_transform = { version = "0.20.1", default-features = false, features = ["std", "bevy-support", "bevy_reflect"] }
 
+log = { version = "0.4", default-features = false }
 rand_core = { version = "0.10.1", default-features = false }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }
 serde_json = "1.0.157"

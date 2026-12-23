@@ -10,7 +10,7 @@ window, a renderer and some UI, and the useful ones combine crates that must not
 ## Considered options
 
 - **`examples/` in each crate:** the usual place. But Cargo builds an example's dependencies for
-  the crate's tests too: about 300 packages where a crate needs about 70.
+  the crate's tests too: about 350 packages where a crate needs about 70.
 - **One `demos` crate:** one place that may depend on everything.
 
 ## Decision

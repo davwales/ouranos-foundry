@@ -9,6 +9,19 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bevy = { workspace = true, features = [
+    "2d_bevy_render",
+    "3d_bevy_render",
+    "ui_bevy_render",
+    "bevy_winit",
+    "default_font",
+    "multi_threaded",
+    "std",
+    "x11",
+    # Names the system in a panic.
+    "debug",
+] }
+ouranos_effects = { workspace = true, features = ["bevy"] }
 
 # The workspace's lints are for libraries. A demo may panic, and needs no docs.
 [lints.rust]
