@@ -58,7 +58,8 @@ public partial class Projectile3D : Node3D
     public Vector3 Gravity { get; private set; }
 
     /// <summary>
-    /// The physics bodies (walls, floors) that stop it.
+    /// The physics bodies (walls, floors) that stop it. A character whose hurtbox it can hit
+    /// doesn't.
     /// </summary>
     [Export(PropertyHint.Layers3DPhysics)]
     public uint WorldMask { get; private set; } = 1;
@@ -214,10 +215,10 @@ public partial class Projectile3D : Node3D
     }
 
     /// <summary>
-    /// Deals with everything the shape overlaps where it is, and leaves it out of the rest
-    /// of the sweep. A cast skips whatever the shape overlaps or touches at its start, so
-    /// this runs before each one: it is what catches a wall the projectile was launched
-    /// inside, or one its last step ended flush against.
+    /// Deals with everything the shape overlaps where it is, hurtboxes before walls, and
+    /// leaves it out of the rest of the sweep. A cast skips whatever the shape overlaps or
+    /// touches at its start, so this runs before each one: it is what catches a wall the
+    /// projectile was launched inside, or one its last step ended flush against.
     /// </summary>
     private void ResolveOverlaps(
         PhysicsDirectSpaceState3D space,
@@ -229,6 +230,7 @@ public partial class Projectile3D : Node3D
             return;
         }
 
+        Node? wall = null;
         foreach (var result in space.IntersectShape(_query))
         {
             exclude.Add(result["rid"].AsRid());
@@ -236,21 +238,27 @@ public partial class Projectile3D : Node3D
 
             if (collider is Hurtbox3D hurtbox)
             {
-                if ((hurtbox.CollisionLayer & Hitbox.CollisionMask) != 0)
+                if (IsOnHitboxMask(hurtbox))
                 {
                     Hitbox.TryHit(hurtbox);
+                }
+
+                if (!IsFlying)
+                {
+                    return;
                 }
             }
             else if (collider is Node body and not Area3D && IsWall(body))
             {
-                Stop();
-                EmitSignal(SignalName.Blocked, body);
+                wall ??= body;
             }
+        }
 
-            if (!IsFlying)
-            {
-                return;
-            }
+        // A handler of the hits above may have freed it.
+        if (IsInstanceValid(wall))
+        {
+            Stop();
+            EmitSignal(SignalName.Blocked, wall);
         }
     }
 
@@ -260,7 +268,24 @@ public partial class Projectile3D : Node3D
         var onWorldMask =
             body is not CollisionObject3D collisionObject
             || (collisionObject.CollisionLayer & WorldMask) != 0;
-        return onWorldMask && !HitRules.IsUnderSource(Hitbox?.Source, body);
+        return onWorldMask
+            && !HitRules.IsUnderSource(Hitbox?.Source, body)
+            && !IsHitOnItsHurtbox(body);
+    }
+
+    // A character whose hurtbox is in reach is hit there: its body, which may be larger, isn't
+    // in the way.
+    private bool IsHitOnItsHurtbox(Node body)
+    {
+        return body is CharacterBody3D
+            && body.FindChildren("*", nameof(Area3D), owned: false)
+                .OfType<Hurtbox3D>()
+                .Any(IsOnHitboxMask);
+    }
+
+    private bool IsOnHitboxMask(Hurtbox3D hurtbox)
+    {
+        return Hitbox is not null && (hurtbox.CollisionLayer & Hitbox.CollisionMask) != 0;
     }
 
     private void OnHitLanded(HitData hit)
