@@ -220,3 +220,9 @@ enum. A save with an id that the enum doesn't have can't be read.
 - **Any enemy, or a wolf:** two goals. A wolf counts for `DefeatAny` and for `DefeatWolf`.
 - **A quest for the whole party:** put `Quests` on an entity of its own, and report everyone's deeds
   to it.
+
+## Compatible Versions
+
+| Bevy | `ouranos_quests` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

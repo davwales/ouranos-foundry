@@ -1,4 +1,4 @@
-//! Lets `Automation/shoot.sh` play a demo and take a picture of it. Bevy's own way to do this
+//! Lets `scripts/shoot.sh` play a demo and take a picture of it. Bevy's own way to do this
 //! needs its audio, and with that a system package.
 
 use std::time::Duration;

@@ -6,7 +6,7 @@ file. If a gitignored `AGENTS.local.md` exists, read it too.
 
 ## Hard Rules
 
-1. **Run `Automation/check.sh` before you call anything done,** and never bypass a hook with
+1. **Run `scripts/check.sh` before you call anything done,** and never bypass a hook with
    `--no-verify`.
 2. **Feature crates never depend on each other.** Only `ouranos_rng` may be depended on. Where two
    features meet, the game connects them, and `demos/src/bin/arena.rs` shows how.
@@ -20,7 +20,6 @@ file. If a gitignored `AGENTS.local.md` exists, read it too.
 |---|---|
 | Which crates exist | The table in [`README.md`](README.md) |
 | What a crate does and promises | `crates/<name>/README.md` |
-| Whether a plugin does it already | [`docs/plugins.md`](docs/plugins.md) |
 | Why it is built this way | [`docs/adr/`](docs/adr/README.md) |
 | How issues and pull requests are written | [`docs/templates/`](docs/templates/README.md) |
 | The Godot version, frozen | The tag `v4.6.3.29` |
@@ -28,11 +27,11 @@ file. If a gitignored `AGENTS.local.md` exists, read it too.
 ## Commands
 
 ```bash
-Automation/setup.sh                 # once: git hooks, cargo-hack
-Automation/check.sh                 # everything CI runs; "check.sh quick" while working
+scripts/setup.sh                 # once: git hooks, cargo tools
+scripts/check.sh                 # everything CI runs; "check.sh quick" while working
 cargo test -p ouranos_effects --all-features
 cargo demo effects                  # run a demo
-Automation/shoot.sh effects 120     # picture of its 120th frame, without opening a window
+scripts/shoot.sh effects 120     # picture of its 120th frame, without opening a window
 ```
 
 ## Workflow
@@ -40,11 +39,14 @@ Automation/shoot.sh effects 120     # picture of its 120th frame, without openin
 1. Branch off `origin/main`: `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `ci/…`.
 2. Write the tests with the code, and update the README in the same change: it is the spec, and
    its examples run as tests.
-3. Run `check.sh`. Then run the demo and look at the picture.
-4. Open a pull request from the [template](docs/templates/pull-request.md) without being asked.
+3. Raise the version of each crate you changed: the last number, or the middle one when a game has
+   to change its code, as with every new Bevy, unless the crate is pure. `check.sh` compares it with
+   `main`.
+4. Run `check.sh`. Then run the demo and look at the picture.
+5. Open a pull request from the [template](docs/templates/pull-request.md) without being asked.
    Its title is a Conventional Commit, with `!` when a game has to change its code.
-5. Review your own diff, and deal with every review comment.
-6. **Merge it yourself** once CI is green. That includes breaking changes and Bevy upgrades: when
+6. Review your own diff, and deal with every review comment.
+7. **Merge it yourself** once CI is green. That includes breaking changes and Bevy upgrades: when
    a check can show that it is right, don't wait for the owner.
 
 **Leave it open for the owner** only when they have to see, hear or feel it to know whether it is
@@ -52,6 +54,9 @@ right. Issues like that have the `demo` label. Give them one command to run and 
 
 **Ask first** before you add a third-party plugin, drop a feature, or build a crate no issue asks
 for. Settle any smaller open choice yourself and say what you chose.
+
+**Don't build what a widely used Bevy plugin already does.** Look for one before you propose a crate,
+and name it in the issue, not in the docs: we don't tell games what to use.
 
 ## Three Kinds of Crate
 

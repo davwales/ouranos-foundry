@@ -157,3 +157,9 @@ assert_eq!(reputation.standing(&defs, &"mira"), 8.0);
 - **Names, icons and colours:** methods on your enums.
 - **Why a standing changed:** the system that changes it knows, so say it there.
 - **Rivals:** two calls. `change(player, Scope::Reds, 5.0)` and `change(player, Scope::Blues, -5.0)`.
+
+## Compatible Versions
+
+| Bevy | `ouranos_reputation` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

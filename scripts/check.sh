@@ -3,7 +3,7 @@
 #
 #   check.sh             everything; run it before finishing a task
 #   check.sh quick       formatting, crate rules, lints (pre-commit)
-#   check.sh <stage>...  any of: format rules lint test docs demos outside
+#   check.sh <stage>...  any of: format rules lint test docs demos semver outside
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -21,17 +21,24 @@ format() {
 
 # What AGENTS.md says about crates, as far as a script can tell.
 rules() {
-    local crates name kind features direct tree
+    local bevy crates name version kind features direct tree twice
+    # The same line names the branch games follow (.github/workflows/bevy-branch.yml).
+    bevy=$(sed -nE 's/^bevy_ecs = \{ version = "([0-9]+\.[0-9]+).*/\1/p' Cargo.toml)
+    grep -q "| For Bevy $bevy |" README.md || fail "the table in README.md must be for Bevy $bevy"
     crates=$(cargo metadata --format-version 1 --no-deps | jq -r '
         .packages[] | select(.manifest_path | test("/crates/")) | [
             .name,
+            (.version | split(".")[:2] | join(".")),
             (.metadata.ouranos.kind // "missing"),
             (.features | keys | join(" ")) + " ",
             ([.dependencies[].name] | unique | join(" ")) + " "
         ] | @tsv')
-    while IFS=$'\t' read -r name kind features direct; do
+    while IFS=$'\t' read -r name version kind features direct; do
         [[ $name == ouranos_* ]] || fail "crates/$name: the name must start with ouranos_"
-        grep -q "crates/$name)" README.md || fail "$name is missing from the table in README.md"
+        grep -qE "crates/$name\) .* \| $version \|$" README.md ||
+            fail "the table in README.md must have $name with version $version"
+        grep -qF "| $bevy | $version |" "crates/$name/README.md" ||
+            fail "$name: its README must have a row for Bevy $bevy with version $version"
         grep -q 'include_str!("../README.md")' "crates/$name/src/lib.rs" ||
             fail "$name: lib.rs must include the README, so that its examples are tested"
         grep -qx '\[lints\]' "crates/$name/Cargo.toml" || fail "$name: add '[lints] workspace = true'"
@@ -43,6 +50,11 @@ rules() {
             bevy) fail "$name depends on all of bevy: name the bevy_* crates it needs" ;;
             esac
         done
+
+        # Another Bevy breaks every crate that uses it, so no version stands for two of them.
+        twice=$(awk -F'|' '/^\| [0-9]+\.[0-9]+ \|/ { print $3 }' "crates/$name/README.md" | sort | uniq -d)
+        [[ -z $twice || $kind == pure ]] ||
+            fail "$name: version$twice stands for more than one Bevy in its README"
 
         tree=(cargo tree --quiet --package "$name" --edges normal --prefix none)
         case $kind in
@@ -88,11 +100,30 @@ demos() {
     cargo clippy --quiet --package demos --all-targets -- --deny warnings
 }
 
-outside() {
-    Automation/outside-game.sh
+# A crate that changed since main has a new version, and one that says whether a game has to change.
+semver() {
+    local base manifest name old new
+    base=$(git merge-base origin/main HEAD)
+    for manifest in crates/*/Cargo.toml; do
+        name=$(basename "$(dirname "$manifest")")
+        git cat-file -e "$base:$manifest" 2>/dev/null || continue
+        ! git diff --quiet "$base" -- "crates/$name/src" "$manifest" || continue
+        old=$(git show "$base:$manifest" | sed -nE 's/^version = "(.*)"/\1/p')
+        new=$(sed -nE 's/^version = "(.*)"/\1/p' "$manifest")
+        [ "$old" != "$new" ] || fail "$name changed, so raise its version from $old"
+        cargo semver-checks --package "$name" --all-features --baseline-rev "$base" >"$log" 2>&1 || {
+            cat "$log" >&2
+            exit 1
+        }
+        echo "$name $old -> $new"
+    done
 }
 
-[ $# -gt 0 ] || set -- quick test docs demos outside
+outside() {
+    scripts/outside-game.sh
+}
+
+[ $# -gt 0 ] || set -- quick test docs demos semver outside
 for stage in "$@"; do
     case $stage in
     quick) set -- format rules lint ;;
@@ -102,7 +133,7 @@ for stage in "$@"; do
         echo "== $step"
         case $step in
         test) run_tests ;;
-        format | rules | lint | docs | demos | outside) "$step" ;;
+        format | rules | lint | docs | demos | semver | outside) "$step" ;;
         *) fail "unknown stage '$step'" ;;
         esac
     done

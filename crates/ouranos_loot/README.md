@@ -168,3 +168,9 @@ let chest: LootTable<String> = serde_json::from_str(
 
 `Loot` can be saved, for drops that still lie on the ground. Save the `SeededRng` too, or its rolls
 start again from the first when the game is loaded.
+
+## Compatible Versions
+
+| Bevy | `ouranos_loot` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

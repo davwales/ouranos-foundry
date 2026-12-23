@@ -11,7 +11,7 @@ game=$(mktemp -d)
 trap 'rm -rf "$game"' EXIT
 
 mkdir "$game/src"
-cp Automation/outside-game.rs "$game/src/main.rs"
+cp scripts/outside-game.rs "$game/src/main.rs"
 cp rust-toolchain.toml "$game/"
 cat >"$game/Cargo.toml" <<TOML
 [package]
@@ -21,7 +21,7 @@ edition = "2024"
 [dependencies]
 bevy_app = { version = "0.20.1", default-features = false }
 bevy_ecs = { version = "0.20.1", default-features = false }
-ouranos_health = { git = "file://$repository", rev = "$commit", features = ["bevy", "serde"] }
+ouranos_health = { git = "file://$repository", rev = "$commit", version = "0", features = ["bevy", "serde"] }
 ouranos_loot = { git = "file://$repository", rev = "$commit", features = ["serde"] }
 ouranos_rng = { git = "file://$repository", rev = "$commit" }
 TOML

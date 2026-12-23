@@ -3953,7 +3953,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_abilities"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -3966,7 +3966,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_camera"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_camera",
@@ -3980,7 +3980,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_combat"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "avian2d",
  "avian3d",
@@ -3995,7 +3995,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_effects"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4008,7 +4008,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_health"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4019,7 +4019,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_interaction"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4031,7 +4031,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_loot"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "ouranos_rng",
  "serde",
@@ -4040,7 +4040,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_quests"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4052,7 +4052,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_reputation"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4064,7 +4064,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_rng"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "rand_core",
  "serde",
@@ -4073,7 +4073,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_saves"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4084,7 +4084,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_stats"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
@@ -4096,7 +4096,7 @@ dependencies = [
 
 [[package]]
 name = "ouranos_worldgen"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_ecs",

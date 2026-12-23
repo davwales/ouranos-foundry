@@ -1,7 +1,6 @@
 [package]
 name = "demos"
 description = "One program per feature, to see, hear and feel what the crates do"
-version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

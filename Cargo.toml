@@ -5,11 +5,12 @@ members = ["crates/*", "demos"]
 default-members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.0" # Never changes. Games pin a commit (docs/adr/0003-distribution.md).
 edition = "2024"
 rust-version = "1.97.1"
 license = "MIT"
 repository = "https://github.com/davwales/ouranos-foundry"
+keywords = ["bevy", "gamedev"]
+categories = ["game-development"]
 publish = false
 
 # Every shared version lives here. A crate adds only the features it needs.

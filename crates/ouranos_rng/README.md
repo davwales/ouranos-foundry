@@ -56,3 +56,9 @@ other. Give each use its own:
 #[derive(Resource)]
 struct LootRng(SeededRng);
 ```
+
+## Compatible Versions
+
+| Bevy | `ouranos_rng` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

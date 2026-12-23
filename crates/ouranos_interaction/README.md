@@ -97,3 +97,9 @@ App::new()
 - **A locked door:** leave it `enabled`, show "Locked", and decide when it is `Used`. Players would
   rather be told than ignored.
 - **Something that only some can use:** check `message.interactor` when it is `Used`.
+
+## Compatible Versions
+
+| Bevy | `ouranos_interaction` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

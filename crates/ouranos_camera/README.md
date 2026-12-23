@@ -138,3 +138,9 @@ rounded to whole pixels at different moments, and the target wobbles on the grou
   working. Insert the follow again with `snap: false`, and it glides back.
 - **Something else to follow,** such as the middle of a group: an entity with only a `Transform`,
   that you move.
+
+## Compatible Versions
+
+| Bevy | `ouranos_camera` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

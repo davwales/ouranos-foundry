@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [quick, test, docs demos, outside]
+        stage: [quick, test, docs demos, semver, outside]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,8 +27,8 @@ jobs:
           key: ${{ matrix.stage }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-hack
-      - run: Automation/check.sh ${{ matrix.stage }}
+          tool: cargo-hack,cargo-semver-checks
+      - run: scripts/check.sh ${{ matrix.stage }}
 
   # The one check that branch protection asks for, whatever the stages above are called.
   ci:

@@ -256,7 +256,7 @@ A file that ends in `.tmp` was left by a crash. The next save of that slot overw
 ```rust
 use ouranos_saves::{SaveData, SaveSlots};
 
-# let folder = std::env::temp_dir().join(format!("ouranos_saves-readme-{}", std::process::id()));
+let folder = std::env::temp_dir().join(format!("my-game-{}", std::process::id()));
 let mut slots = SaveSlots::<String>::new(&folder, 1);
 let mut data = SaveData::default();
 data.set("coins", &12)?;
@@ -265,6 +265,12 @@ slots.save("slot-1", &data, &"The cave".to_owned())?;
 assert_eq!(slots.slots()?, ["slot-1"]);
 assert_eq!(slots.header("slot-1")?.metadata.as_deref(), Some("The cave"));
 assert_eq!(slots.load("slot-1")?.data.get("coins")?, Some(12));
-# std::fs::remove_dir_all(&folder)?;
+std::fs::remove_dir_all(&folder)?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
+
+## Compatible Versions
+
+| Bevy | `ouranos_saves` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

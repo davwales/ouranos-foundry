@@ -177,3 +177,9 @@ follows yet.
   `fn max_health(stats, defs) -> f32` that adds ten times the vitality.
 - **A formula of your own,** such as diminishing returns: the same, around `value`.
 - **Immunity:** check before you set the modifiers.
+
+## Compatible Versions
+
+| Bevy | `ouranos_stats` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

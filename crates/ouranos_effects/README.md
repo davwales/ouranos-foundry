@@ -168,3 +168,9 @@ assert_eq!(kinds, [EffectReportKind::Ticked, EffectReportKind::Ticked, EffectRep
 - **Kinds of effect** (curse, magic): a method on your enum. A cleanse is
   `effects.change(player, |effects, _| { … })` removing the ids that match.
 - **Stat modifiers:** see `ouranos_stats` and the `arena` demo.
+
+## Compatible Versions
+
+| Bevy | `ouranos_effects` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

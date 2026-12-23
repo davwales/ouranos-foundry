@@ -241,3 +241,9 @@ assert_eq!(reports[0].kind, AbilityReportKind::Recharged { charges: 1 });
   `abilities.change(player, |abilities, defs| abilities.advance(defs, 1e9))`.
 - **Reacting to an ability with another:** a system can't have `AbilitiesMut` and read
   `AbilityMessage` too. Use a `ParamSet`, or two systems.
+
+## Compatible Versions
+
+| Bevy | `ouranos_abilities` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

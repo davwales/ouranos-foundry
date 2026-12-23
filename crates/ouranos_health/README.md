@@ -209,3 +209,9 @@ assert_eq!(reports, [HealthReport::Damaged(100.0), HealthReport::Died]);
 - **A spell paid with health:** `let paid = health.damage(caster, 20.0);`. Don't cast it when
   `paid` is 0, and give back a share with `heal`.
 - **Invulnerable for a second after a hit:** an effect of `ouranos_effects`, or a timer of your own.
+
+## Compatible Versions
+
+| Bevy | `ouranos_health` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

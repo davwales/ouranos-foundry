@@ -1,9 +1,9 @@
 /target/
 
-# Pictures taken by Automation/shoot.sh
+# Pictures taken by scripts/shoot.sh
 /shots/
 
 # Personal agent settings and worktrees. The shared rules are in AGENTS.md.
 /.claude/
-CLAUDE.md
+CLAUDE.local.md
 AGENTS.local.md

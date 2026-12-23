@@ -170,3 +170,9 @@ for doesn't matter. Without `CollisionLayers`, it finds everything.
   its target and `at`.
 - **Another physics engine:** use `CombatPlugin::without_physics(FixedUpdate)`, and tell `CombatMut`
   what touches, with `touch` and `fly`.
+
+## Compatible Versions
+
+| Bevy | `ouranos_combat` | Avian | Branch |
+|---|---|---|---|
+| 0.20 | 0.1 | 0.8 | `bevy-0.20` |

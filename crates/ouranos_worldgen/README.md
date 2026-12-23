@@ -297,3 +297,9 @@ assert_eq!(plan.biome_at(IVec2::new(-1, 0)), None);
 ```
 
 Vectors come from `glam`, in the version that Bevy uses.
+
+## Compatible Versions
+
+| Bevy | `ouranos_worldgen` | Branch |
+|---|---|---|
+| 0.20 | 0.1 | `bevy-0.20` |

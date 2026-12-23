@@ -8,4 +8,4 @@ while read -r _ _ remote_ref _; do
     fi
 done
 
-exec "$(git rev-parse --show-toplevel)/Automation/check.sh" test
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh" test
