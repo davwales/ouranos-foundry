@@ -148,9 +148,9 @@ for good, `data.remove("companion")`.
 `save` returns when the disk is done, and the player may see that as a hitch. For an autosave:
 
 ```rust
-# use bevy_ecs::prelude::*;
-# use ouranos_saves::SaveData;
-# type SaveSlots = ouranos_saves::SaveSlots;
+use bevy_ecs::prelude::*;
+use ouranos_saves::{SaveData, SaveSlots};
+
 fn autosave(data: Res<SaveData>, mut slots: ResMut<SaveSlots>) {
     slots.save_in_background("autosave", &data, &());
 }
@@ -195,12 +195,12 @@ fn update(data: &mut SaveData, from: u32) -> Result<(), SaveError> {
 }
 
 // In the game: update(&mut loaded.data, loaded.header.version)?;
-# let mut data = SaveData::default();
-# data.set("coins", &7.5)?;
-# data.set("boat", &"red".to_owned())?;
-# update(&mut data, 1)?;
-# assert_eq!(data.get("coins")?, Some(7));
-# assert_eq!(data.keys().collect::<Vec<_>>(), ["coins"]);
+let mut data = SaveData::default();
+data.set("coins", &7.5)?;
+data.set("boat", &"red".to_owned())?;
+update(&mut data, 1)?;
+assert_eq!(data.get("coins")?, Some(7));
+assert_eq!(data.keys().collect::<Vec<_>>(), ["coins"]);
 # Ok::<(), SaveError>(())
 ```
 
