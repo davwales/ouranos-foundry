@@ -2058,7 +2058,9 @@ dependencies = [
  "ouranos_interaction",
  "ouranos_quests",
  "ouranos_reputation",
+ "ouranos_saves",
  "ouranos_stats",
+ "serde",
 ]
 
 [[package]]
@@ -3669,6 +3671,17 @@ name = "ouranos_rng"
 version = "0.0.0"
 dependencies = [
  "rand_core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ouranos_saves"
+version = "0.0.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "log",
  "serde",
  "serde_json",
 ]
