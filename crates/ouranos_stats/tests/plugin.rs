@@ -81,8 +81,8 @@ fn seen(app: &App) -> &[StatMessage] {
     &app.world().resource::<Seen>().0
 }
 
-fn moved(entity: Entity, stat: Stat, from: f32, to: f32) -> StatMessage {
-    let report = StatReport { stat, from, to };
+fn moved(entity: Entity, id: Stat, before: f32, after: f32) -> StatMessage {
+    let report = StatReport { id, before, after };
     StatMessage { entity, report }
 }
 

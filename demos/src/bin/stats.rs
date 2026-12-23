@@ -307,8 +307,8 @@ fn walk(
 
 fn write_log(mut messages: MessageReader<StatMessage>, mut log: ResMut<Log>) {
     for StatMessage { report, .. } in messages.read() {
-        let (from, to) = (short(report.from), short(report.to));
-        log.add(format!("{:?} {from} -> {to}", report.stat));
+        let (before, after) = (short(report.before), short(report.after));
+        log.add(format!("{:?} {before} -> {after}", report.id));
     }
 }
 

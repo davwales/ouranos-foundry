@@ -114,6 +114,38 @@ App::new()
 - **Amounts are `f32`,** so 12.3 off 100 may come back as 12.300003. Round what you show.
 - **An entity may be gone** by the time you read its message.
 
+## Damage that causes damage
+
+For thorns, or a link between two monsters, a system reads `HealthMessage` and then changes health.
+Bevy doesn't let it have both side by side, and stops the game as it starts. A `ParamSet` lets them
+take turns.
+
+```rust
+use bevy_ecs::prelude::*;
+use ouranos_health::{HealthMessage, HealthMut, HealthReport};
+
+#[derive(Component)]
+struct LinkedTo(Entity);
+
+fn share_pain(
+    mut params: ParamSet<(MessageReader<HealthMessage>, HealthMut)>,
+    links: Query<&LinkedTo>,
+) {
+    let mut shared = Vec::new();
+    for message in params.p0().read() {
+        if let (HealthReport::Damaged(amount), Ok(link)) = (message.report, links.get(message.entity)) {
+            shared.push((link.0, amount / 2.0));
+        }
+    }
+    for (other, amount) in shared {
+        params.p1().damage(other, amount);
+    }
+}
+```
+
+What is announced in answer is read on the next run. Two monsters linked to each other pass the
+pain back and forth, less each time, unless you stop it.
+
 ## A maximum that follows something else
 
 Work out the maximum in one place, after everything that changes it, and set it once per step.

@@ -8,6 +8,12 @@ use serde::{Deserialize, Serialize};
 enum Stat {
     MaxHealth,
     Speed,
+    Resist(Element),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+enum Element {
+    Fire,
 }
 
 /// Not saved, so it needs no `serde`.
@@ -22,13 +28,20 @@ fn saving_keeps_the_bases_of_its_own_and_no_modifiers() {
     stats.set_modifiers(Slot(1), [Modifier::add(Stat::MaxHealth, 50.0)]);
 
     let saved = serde_json::to_string(&stats).unwrap();
-    assert_eq!(saved, r#"{"MaxHealth":140.0}"#);
+    assert_eq!(saved, r#"[["MaxHealth",140.0]]"#);
     let loaded: Stats = serde_json::from_str(&saved).unwrap();
     assert_eq!(loaded, Stats::new([(Stat::MaxHealth, 140.0)]));
 
     // The speed was never set, so it follows its definition, also when that changed since.
     let defs = StatDefs::new([(Stat::Speed, StatDef::new(6.0))]).unwrap();
     assert_eq!(loaded.value(&defs, &Stat::Speed), 6.0);
+}
+
+#[test]
+fn an_id_that_holds_data_can_be_saved() {
+    let stats = Stats::new([(Stat::Resist(Element::Fire), 0.25)]);
+    let saved = serde_json::to_string(&stats).unwrap();
+    assert_eq!(serde_json::from_str::<Stats>(&saved).unwrap(), stats);
 }
 
 #[test]

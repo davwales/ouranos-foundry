@@ -15,16 +15,17 @@ use crate::{Change, Modifier, StatDefs, StatId, StatSource};
 #[cfg_attr(
     feature = "serde",
     serde(
-        transparent,
+        // As a map, JSON would refuse an id like `Resist(Fire)`.
+        into = "Vec<(K, f32)>",
+        from = "Vec<(K, f32)>",
         bound(
-            serialize = "K: serde::Serialize",
-            deserialize = "K: serde::Deserialize<'de>"
+            serialize = "K: StatId + serde::Serialize, S: StatSource",
+            deserialize = "K: StatId + serde::Deserialize<'de>, S: StatSource"
         )
     )
 )]
 pub struct Stats<K: StatId, S: StatSource> {
     bases: BTreeMap<K, f32>,
-    #[cfg_attr(feature = "serde", serde(skip))]
     modifiers: Vec<(S, Modifier<K>)>,
 }
 
@@ -32,11 +33,11 @@ pub struct Stats<K: StatId, S: StatSource> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StatReport<K> {
     /// The stat.
-    pub stat: K,
+    pub id: K,
     /// Its final value before the change.
-    pub from: f32,
+    pub before: f32,
     /// Its final value now.
-    pub to: f32,
+    pub after: f32,
 }
 
 // Derived, this would ask for a default id and a default source.
@@ -148,11 +149,11 @@ impl<K: StatId, S: StatSource> Stats<K, S> {
         touched
             .into_iter()
             .map(|stat| StatReport {
-                stat: stat.clone(),
-                from: before.value(defs, stat),
-                to: self.value(defs, stat),
+                id: stat.clone(),
+                before: before.value(defs, stat),
+                after: self.value(defs, stat),
             })
-            .filter(|report| report.from != report.to)
+            .filter(|report| report.before != report.after)
             .collect()
     }
 
@@ -160,6 +161,18 @@ impl<K: StatId, S: StatSource> Stats<K, S> {
     fn touched(&self) -> impl Iterator<Item = &K> {
         let modified = self.modifiers.iter().map(|(_, modifier)| &modifier.stat);
         self.bases.keys().chain(modified)
+    }
+}
+
+impl<K: StatId, S: StatSource> From<Vec<(K, f32)>> for Stats<K, S> {
+    fn from(bases: Vec<(K, f32)>) -> Self {
+        Self::new(bases)
+    }
+}
+
+impl<K: StatId, S: StatSource> From<Stats<K, S>> for Vec<(K, f32)> {
+    fn from(stats: Stats<K, S>) -> Self {
+        stats.bases.into_iter().collect()
     }
 }
 

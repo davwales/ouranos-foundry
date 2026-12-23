@@ -38,8 +38,8 @@ fn override_to(value: f32, priority: i32) -> Modifier<&'static str> {
     Modifier::override_to(STRENGTH, value, priority)
 }
 
-fn moved(stat: &'static str, from: f32, to: f32) -> StatReport<&'static str> {
-    StatReport { stat, from, to }
+fn moved(id: &'static str, before: f32, after: f32) -> StatReport<&'static str> {
+    StatReport { id, before, after }
 }
 
 #[test]

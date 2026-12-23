@@ -104,6 +104,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   `Effects::apply` returns `None`. One that is active when its rules are taken away ends, as
   `Removed`, on the next step.
 
+## One effect that causes another
+
+A system can't read `EffectMessage` and have `EffectsMut` side by side: Bevy stops the game as it
+starts. A `ParamSet` lets them take turns.
+
+```rust
+use bevy_ecs::prelude::*;
+use ouranos_effects::{EffectMessage, EffectReportKind, EffectsMut};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Effect {
+    Haste,
+    Exhaustion,
+}
+
+fn haste_wears_you_out(
+    mut params: ParamSet<(MessageReader<EffectMessage<Effect>>, EffectsMut<Effect>)>,
+) {
+    let mut tired = Vec::new();
+    for EffectMessage { entity, report } in params.p0().read() {
+        if report.id == Effect::Haste && report.kind == EffectReportKind::Expired {
+            tired.push(*entity);
+        }
+    }
+    for entity in tired {
+        params.p1().apply(entity, Effect::Exhaustion);
+    }
+}
+```
+
 ## Turns instead of seconds
 
 Add the plugin with `.manual()`. When a character's turn ends, one unit of time is one turn:

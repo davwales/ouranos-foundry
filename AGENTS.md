@@ -70,10 +70,11 @@ kind, and add its row to `README.md` and its demo to `demos/src/bin/`.
 
 1. **Ids are the game's own type.** Take a generic `K`, never a string. State is kept in order
    (`Vec`, `BTreeMap`), so saves and reports come out the same every time.
-2. **A change returns what happened. Nothing calls back.** No closures stored, no observers. The
-   report is `#[must_use]`.
+2. **A change returns what happened. Nothing calls back.** No closures stored, no observers. A
+   report is `#[must_use]`, names its `id`, and has a number that moved as `before` and `after`.
 3. **In Bevy, one system parameter makes changes and announces them:** `<Component>Mut`, such as
-   `EffectsMut`. All that a crate announces is one message type, or its order would be lost.
+   `EffectsMut`. All that a crate announces is one message type, or its order would be lost. Bevy
+   lets no system read it beside the parameter, so the README shows the `ParamSet` for that.
 4. **An entity may be gone.** Then the system parameter does nothing and says so, and the README
    says that messages can outlive their entity.
 5. **The order within one step is in the README and tested.**
@@ -82,11 +83,12 @@ kind, and add its row to `README.md` and its demo to `demos/src/bin/`.
    another schedule, or none.
 7. **`Changed<T>` means something happened,** not that a clock moved. Bypass it for a countdown.
 8. **Plain state never holds an `Entity`.** Who caused something is a type the game chooses.
-9. **Saving is `serde`, behind a feature.** Save ids, never definitions. Loading reports nothing.
+9. **Saving is `serde`, behind a feature.** Save ids, never definitions, and a list of pairs, never
+   a map: JSON has no key like `Town(7)`. Loading reports nothing.
 10. **Bad configuration is an error when it is built.** Nothing panics, and no system returns an
     error. What can only show at run time is logged and skipped.
-11. **One `<Name>Plugin` and one `<Name>Systems` set per crate,** built on `bevy_ecs` and the like,
-    never on `bevy`.
+11. **One `<Name>Plugin` per crate, and one `<Name>Systems` set if it has systems,** built on
+    `bevy_ecs` and the like, never on `bevy`.
 12. **No UI, no sound, no input keys, no text for the player.** A crate offers what those need, and
     its demo shows them.
 13. **Leave out what no game asks for.** An option nobody uses is code to read, test and port.

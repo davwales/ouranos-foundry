@@ -29,4 +29,8 @@ add no observers.
 - A reader may see a message about an entity that is gone by then, and has to put up with that.
 - The system parameter borrows the component mutably, so a system reads it through the parameter
   too, not through a second query.
+- It also writes the message, so a system that answers a message with another change of the same
+  kind needs a `ParamSet`. Bevy says so as the game starts. Sending messages through `Commands`
+  would avoid it, but then two systems without an order between them could be announced in another
+  order than they ran.
 - A game that wants an observer can trigger one from a message in three lines.

@@ -133,6 +133,7 @@ is shown each time: a sound, or "+5 strength" above a head.
   order of their ids. What happens inside one `change` doesn't count.
 - **`Changed<Stats>`** is true when a base or a modifier is different, even if no value moved.
 - **A message can outlive its entity.** `StatsMut` does nothing to one that is gone.
+- **A system can't read `StatMessage` and have `StatsMut`** side by side. Put them in a `ParamSet`.
 - **A stat without a definition** starts at 0 and has no limits.
 - **A number that isn't finite** is left out, and `StatsMut` logs an error. A value is always finite.
 
@@ -160,7 +161,7 @@ let reports = stats.change(&defs, |stats| {
 });
 
 assert_eq!(reports.len(), 1);
-assert_eq!((reports[0].from, reports[0].to), (10.0, 30.0));
+assert_eq!((reports[0].before, reports[0].after), (10.0, 30.0));
 assert_eq!(stats.value(&defs, &"strength"), 30.0);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
