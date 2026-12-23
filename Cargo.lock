@@ -2056,8 +2056,10 @@ dependencies = [
  "ouranos_effects",
  "ouranos_health",
  "ouranos_interaction",
+ "ouranos_loot",
  "ouranos_quests",
  "ouranos_reputation",
+ "ouranos_rng",
  "ouranos_saves",
  "ouranos_stats",
  "serde",
@@ -3640,6 +3642,15 @@ dependencies = [
  "bevy_reflect",
  "bevy_time",
  "bevy_transform",
+]
+
+[[package]]
+name = "ouranos_loot"
+version = "0.0.0"
+dependencies = [
+ "ouranos_rng",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

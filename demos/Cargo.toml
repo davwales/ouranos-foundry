@@ -29,6 +29,8 @@ ouranos_quests = { workspace = true, features = ["bevy"] }
 ouranos_reputation = { workspace = true, features = ["bevy"] }
 ouranos_saves = { workspace = true, features = ["bevy"] }
 serde.workspace = true
+ouranos_loot.workspace = true
+ouranos_rng.workspace = true
 
 # The workspace's lints are for libraries. A demo may panic, and needs no docs.
 [lints.rust]
