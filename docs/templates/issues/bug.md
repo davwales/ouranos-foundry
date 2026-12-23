@@ -1,4 +1,4 @@
-<!-- Title: `<Area> | <What goes wrong>`. Labels: `bug` + area + priority. -->
+<!-- Title: `<Area> | <What goes wrong>`. Labels: `bug` + priority. -->
 
 ## Problem
 

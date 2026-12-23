@@ -1,8 +1,0 @@
-[gd_resource type="Resource" script_class="DamageTypeDefinition" format=3]
-
-[ext_resource type="Script" path="res://addons/ouranos_foundry/Core/Resources/DamageTypeDefinition.cs" id="1_script"]
-
-[resource]
-script = ExtResource("1_script")
-Id = &"spikes"
-DisplayName = "Spikes"

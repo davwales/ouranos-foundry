@@ -1,72 +1,39 @@
-name: CI/CD
+name: CI
 
-# Runs on PRs; on main it runs as part of the daily release.yml, which publishes after it passes.
 on:
   pull_request:
-  workflow_call:
 
-env:
-  DOTNET_INSTALL_DIR: "./.dotnet"
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  lint:
+  check:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-${{ runner.os }}-
-      - run: dotnet restore --verbosity quiet
-      - run: dotnet tool restore --verbosity quiet
-      - run: dotnet csharpier check .
-      - run: dotnet format style --no-restore OuranosFoundry.sln --verify-no-changes
-      - run: dotnet format analyzers --no-restore OuranosFoundry.sln --verify-no-changes
-
-  build:
-    needs: lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '.config/dotnet-tools.json') }}
-          restore-keys: nuget-${{ runner.os }}-
-      - run: dotnet restore --verbosity quiet
-      - run: dotnet build OuranosFoundry.sln --no-restore
-
-  test:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [quick, test, docs demos, semver, outside]
     steps:
       - uses: actions/checkout@v7
         with:
-          lfs: true
-      - uses: actions/setup-dotnet@v6
+          fetch-depth: 0 # The outside game fetches this commit through git.
+      - uses: Swatinem/rust-cache@v2
         with:
-          dotnet-version: "10.0.x"
-      - uses: chickensoft-games/setup-godot@v2
+          key: ${{ matrix.stage }}
+      - uses: taiki-e/install-action@v2
         with:
-          version: 4.6.3
-          use-dotnet: true
-      - name: Test (GdUnit4)
-        working-directory: Tests
-        run: |
-          export GODOT_BIN="$GODOT"
-          dotnet build
-          # Import the test project once so .godot/ exists before tests launch the engine.
-          "$GODOT_BIN" --path . --headless --build-solutions --quit-after 200
-          dotnet test --no-build --settings .runsettings
+          tool: cargo-hack,cargo-semver-checks
+      - run: scripts/check.sh ${{ matrix.stage }}
 
-  package:
-    needs: build
-    uses: ./.github/workflows/package.yml
+  # The one check that branch protection asks for, whatever the stages above are called.
+  ci:
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.check.result }}" = success

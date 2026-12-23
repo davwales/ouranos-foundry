@@ -5,12 +5,17 @@ updates:
     schedule:
       interval: "weekly"
 
-  - package-ecosystem: "nuget"
+  - package-ecosystem: "cargo"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     ignore:
-      # The SDK version must match the Godot editor version, so bump it by hand.
-      - dependency-name: "Godot.NET.Sdk"
-      # gdUnit4 releases require a minimum GodotSharp version, so bump them with Godot.
-      - dependency-name: "gdUnit4.*"
+      # A Bevy release is one upgrade across the workspace, done by hand from its own issue.
+      - dependency-name: "bevy*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "avian*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]

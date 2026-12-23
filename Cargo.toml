@@ -1,0 +1,75 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "demos"]
+# Plain `cargo build` and `cargo test` leave the demos, and with them all of Bevy, alone.
+default-members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/davwales/ouranos-foundry"
+keywords = ["bevy", "gamedev"]
+categories = ["game-development"]
+publish = false
+
+# Every shared version lives here. A crate adds only the features it needs.
+[workspace.dependencies]
+ouranos_abilities = { path = "crates/ouranos_abilities" }
+ouranos_camera = { path = "crates/ouranos_camera" }
+ouranos_combat = { path = "crates/ouranos_combat" }
+ouranos_effects = { path = "crates/ouranos_effects" }
+ouranos_health = { path = "crates/ouranos_health" }
+ouranos_interaction = { path = "crates/ouranos_interaction" }
+ouranos_loot = { path = "crates/ouranos_loot" }
+ouranos_quests = { path = "crates/ouranos_quests" }
+ouranos_reputation = { path = "crates/ouranos_reputation" }
+ouranos_rng = { path = "crates/ouranos_rng" }
+ouranos_saves = { path = "crates/ouranos_saves" }
+ouranos_stats = { path = "crates/ouranos_stats" }
+ouranos_worldgen = { path = "crates/ouranos_worldgen" }
+
+# Only the demos use all of Bevy.
+bevy = { version = "0.20.1", default-features = false }
+
+# The Bevy version here names the branch games follow (.github/workflows/bevy-branch.yml).
+bevy_app = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
+bevy_camera = { version = "0.20.1", default-features = false }
+bevy_ecs = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
+bevy_math = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
+bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"] }
+bevy_tasks = { version = "0.20.1", default-features = false }
+bevy_time = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
+bevy_transform = { version = "0.20.1", default-features = false, features = ["std", "bevy-support", "bevy_reflect"] }
+
+avian2d = { version = "0.8.0", default-features = false, features = ["2d", "parry-f32"] }
+avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32"] }
+# The version bevy_math uses. With another, ouranos_worldgen has other vectors than the game, and
+# doesn't compile with its `bevy` feature.
+glam = { version = "0.33.2", default-features = false, features = ["std", "i32", "i64"] }
+log = { version = "0.4", default-features = false }
+rand_core = { version = "0.10.1", default-features = false }
+serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }
+serde_json = "1.0.157"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+# check.sh turns every warning into an error. clippy.toml lifts the panic rules inside tests.
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+disallowed_types = "warn"
+# Bevy systems are functions of many queries.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

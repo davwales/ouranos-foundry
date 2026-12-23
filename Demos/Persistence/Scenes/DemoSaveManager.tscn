@@ -1,8 +1,0 @@
-[gd_scene format=3]
-
-[ext_resource type="Script" path="res://addons/ouranos_foundry/Features/Persistence/Nodes/SaveManager.cs" id="1_saves"]
-
-[node name="PersistenceDemoSaves" type="Node"]
-script = ExtResource("1_saves")
-SaveDirectory = "user://saves/persistence_demo"
-RestoreOnEnter = true
