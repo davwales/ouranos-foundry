@@ -2,8 +2,8 @@
 
 # End-to-end check that the addon works in a game: generates a throwaway Godot C#
 # project with a default .csproj (no global usings, nullable off), installs the
-# addon the way a consumer would, builds with warnings as errors, and runs a
-# scene that uses Foundry nodes.
+# addon the way a consumer would, builds with warnings as errors, with and
+# without ImplicitUsings, and runs a scene that uses Foundry nodes.
 #
 # Usage:
 #   GODOT_BIN=/path/to/Godot Automation/consumer-smoke.sh submodule <repo url or path> [branch]
@@ -135,8 +135,11 @@ for unwanted in project.godot OuranosFoundry.csproj Demos Tests Templates; do
   fi
 done
 
-echo "=== Building (warnings as errors) ==="
-dotnet build --nologo -v q -p:TreatWarningsAsErrors=true
+# The default .csproj comes last, so that it is the build Godot runs.
+for implicit_usings in enable disable; do
+  echo "=== Building (warnings as errors, ImplicitUsings $implicit_usings) ==="
+  dotnet build --nologo -v q -p:TreatWarningsAsErrors=true -p:ImplicitUsings="$implicit_usings"
+done
 
 echo "=== Importing and running ==="
 "$GODOT_BIN" --path . --headless --import > import.log 2>&1 || {
