@@ -2,7 +2,7 @@
 
 use avian2d::prelude::*;
 use bevy::prelude::*;
-use demos::{Log, Readout, demo, palette};
+use demos::{Attacks, Log, Readout, demo, palette};
 use ouranos_combat::{CombatPlugin, Projectile};
 
 const WALK: f32 = 210.0;
@@ -49,11 +49,12 @@ struct Fighter {
 
 #[derive(Component)]
 struct Player {
+    /// The way they last walked.
     facing: Vec2,
     dodging: f32,
 }
 
-/// Turns to where the player looks, with the sword on it.
+/// Turns to where the player looks or strikes, with the sword on it.
 #[derive(Component)]
 struct Arm;
 
@@ -80,9 +81,10 @@ struct Number(f32);
 fn main() {
     demo(
         "Combat",
-        "W A S D  walk, and look that way\n\
-         J  sword: hits everyone in its reach once\n\
-         K  bow: through your ally, through a monster, and into the next\n\
+        "W A S D  walk\n\
+         Left click or J  sword: hits everyone in its reach once\n\
+         Right click or K  bow: through your ally, through a monster, and into the next\n\
+         A click goes to the mouse, J and K the way you walk\n\
          Space  dodge: run through spikes and arrows, nothing hits you\n\
          Red is on the other side. Spikes hurt everyone, again and again",
     )
@@ -95,7 +97,7 @@ fn main() {
     .add_systems(
         Update,
         (
-            (walk, fight, patrol, shoot_back),
+            ((walk, fight).chain(), patrol, shoot_back),
             (react, get_up).chain(),
             (show_fighters, show_blade, show_numbers),
             read_out,
@@ -267,6 +269,7 @@ fn walk(
     keys: Res<ButtonInput<KeyCode>>,
     mut player: Single<(&mut Player, &mut LinearVelocity)>,
     mut arm: Single<&mut Transform, With<Arm>>,
+    sword: Single<&Hitbox, With<Sword>>,
 ) {
     let axis = |minus, plus| {
         f32::from(i8::from(keys.pressed(plus))) - f32::from(i8::from(keys.pressed(minus)))
@@ -286,14 +289,19 @@ fn walk(
     velocity.0 = way * WALK;
     if way != Vec2::ZERO {
         player.facing = way;
-        arm.rotation = Quat::from_rotation_z(way.to_angle());
+        // A swing ends where it was aimed.
+        if !sword.is_active() {
+            arm.rotation = Quat::from_rotation_z(way.to_angle());
+        }
     }
 }
 
 fn fight(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
+    attacks: Attacks,
     mut player: Single<(Entity, &mut Player, &Transform, &Children)>,
+    mut arm: Single<&mut Transform, (With<Arm>, Without<Player>)>,
     sword: Single<Entity, With<Sword>>,
     mut blade: Single<&mut Blade>,
     mut combat: CombatMut,
@@ -301,7 +309,13 @@ fn fight(
     materials: ResMut<Assets<ColorMaterial>>,
 ) {
     let (entity, player, at, children) = &mut *player;
-    if keys.just_pressed(KeyCode::KeyJ) {
+    let way = |click, key| attacks.way(click, key, at.translation, player.facing);
+    let (strike, shot) = (
+        way(MouseButton::Left, KeyCode::KeyJ),
+        way(MouseButton::Right, KeyCode::KeyK),
+    );
+    if let Some(way) = strike {
+        arm.rotation = Quat::from_rotation_z(way.to_angle());
         combat.swing(*sword, SWING_TIME);
         blade.swung = 0.0;
     }
@@ -311,8 +325,8 @@ fn fight(
             combat.make_invulnerable(child, DODGE_TIME);
         }
     }
-    if keys.just_pressed(KeyCode::KeyK) {
-        let arrow = arrow(*entity, Team::Heroes, at, player.facing * 900.0, 2);
+    if let Some(way) = shot {
+        let arrow = arrow(*entity, Team::Heroes, at, way * 900.0, 2);
         commands.spawn((arrow, arrow_picture(meshes, materials, palette::PLAYER)));
     }
 }

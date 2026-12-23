@@ -3,7 +3,7 @@
 
 use avian2d::prelude::*;
 use bevy::prelude::*;
-use demos::{Log, Readout, demo, palette};
+use demos::{Attacks, Log, Readout, demo, palette};
 use ouranos_abilities::{AbilitiesPlugin, AbilitiesSystems, AbilityDef, AbilityReportKind, free};
 use ouranos_camera::{CameraBounds, CameraFollow, CameraRigPlugin, CameraShake};
 use ouranos_combat::{CombatPlugin, Projectile};
@@ -99,10 +99,13 @@ enum Layer {
 
 #[derive(Component)]
 struct Player {
+    /// The way they last walked.
     facing: Vec2,
+    /// Where the next fireball goes.
+    throw: Vec2,
 }
 
-/// Turns to where the player looks, with the sword on it.
+/// Turns to where the player strikes, with the sword on it.
 #[derive(Component)]
 struct Arm;
 
@@ -161,9 +164,10 @@ fn main() {
 
     demo(
         "Arena",
-        "W A S D  walk, and look that way\n\
-         J  sword: as strong as you are\n\
-         K  fireball: three of them, and it burns\n\
+        "W A S D  walk\n\
+         Left click or J  sword: as strong as you are\n\
+         Right click or K  fireball: three of them, and it burns\n\
+         A click goes to the mouse, J and K the way you walk\n\
          R  get up again\n\
          Green heals. Purple is rage: twice the strength, and what you hurt heals you.\n\
          Each quest makes you tougher for good",
@@ -185,7 +189,7 @@ fn main() {
         next_monster: Timer::from_seconds(1.2, TimerMode::Repeating),
     })
     .add_systems(Startup, (setup, start_quests).chain())
-    .add_systems(Update, (keys, (draw, read_out)).chain())
+    .add_systems(Update, (act, (draw, read_out)).chain())
     .add_systems(
         FixedUpdate,
         (
@@ -220,7 +224,7 @@ fn use_abilities(
     player: Single<(Entity, &Player, &Transform, &Stats)>,
     sword: Single<Entity, With<Sword>>,
 ) {
-    let (player, looks, at, stats) = *player;
+    let (player, aims, at, stats) = *player;
     for AbilityMessage { report, .. } in messages.read() {
         if !matches!(report.kind, AbilityReportKind::Activated { .. }) {
             continue;
@@ -240,7 +244,7 @@ fn use_abilities(
                     })
                     .team(Team::Heroes)
                     .by(player),
-                    Projectile::new_2d(looks.facing * 700.0),
+                    Projectile::new_2d(aims.throw * 700.0),
                     Collider::circle(9.0),
                     CollisionLayers::new(Layer::Hitbox, [Layer::Body, Layer::Wall]),
                     TransformInterpolation,
@@ -462,7 +466,10 @@ fn setup(
 
     let player = commands
         .spawn((
-            Player { facing: Vec2::X },
+            Player {
+                facing: Vec2::X,
+                throw: Vec2::X,
+            },
             Abilities::new([Ability::Sword, Ability::Fireball]),
             Effects::default(),
             Health::new(100.0),
@@ -520,31 +527,41 @@ fn start_quests(mut quests: QuestsMut, player: Single<Entity, With<Player>>) {
     quests.change(*player, |quests, defs| quests.start_all(defs));
 }
 
-fn keys(
+fn act(
     keys: Res<ButtonInput<KeyCode>>,
-    player: Single<Entity, With<Player>>,
+    attacks: Attacks,
+    mut player: Single<(Entity, &mut Player, &Transform)>,
+    mut arm: Single<&mut Transform, (With<Arm>, Without<Player>)>,
     mut abilities: AbilitiesMut,
     mut health: HealthMut,
     mut log: ResMut<Log>,
 ) {
-    if keys.just_pressed(KeyCode::KeyJ) {
-        // Too early is no news for a sword.
-        let _ = abilities.activate(*player, &Ability::Sword, free);
-    }
-    if keys.just_pressed(KeyCode::KeyK)
-        && let Err(refusal) = abilities.activate(*player, &Ability::Fireball, free)
+    let (entity, player, at) = &mut *player;
+    let way = |click, key| attacks.way(click, key, at.translation, player.facing);
+    let (strike, throw) = (
+        way(MouseButton::Left, KeyCode::KeyJ),
+        way(MouseButton::Right, KeyCode::KeyK),
+    );
+    // Too early is no news for a sword.
+    if let Some(way) = strike
+        && abilities.activate(*entity, &Ability::Sword, free).is_ok()
     {
-        log.add(format!("no fireball: {refusal:?}"));
+        arm.rotation = Quat::from_rotation_z(way.to_angle());
+    }
+    if let Some(way) = throw {
+        match abilities.activate(*entity, &Ability::Fireball, free) {
+            Ok(_) => player.throw = way,
+            Err(refusal) => log.add(format!("no fireball: {refusal:?}")),
+        }
     }
     if keys.just_pressed(KeyCode::KeyR) {
-        health.revive(*player, 60.0);
+        health.revive(*entity, 60.0);
     }
 }
 
 fn walk(
     keys: Res<ButtonInput<KeyCode>>,
     mut player: Single<(&mut Player, &Health, &mut LinearVelocity)>,
-    mut arm: Single<&mut Transform, With<Arm>>,
 ) {
     let axis = |minus, plus| {
         f32::from(i8::from(keys.pressed(plus))) - f32::from(i8::from(keys.pressed(minus)))
@@ -563,7 +580,6 @@ fn walk(
     velocity.0 = way * 230.0;
     if way != Vec2::ZERO {
         player.facing = way;
-        arm.rotation = Quat::from_rotation_z(way.to_angle());
     }
 }
 

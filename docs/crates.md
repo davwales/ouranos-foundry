@@ -47,6 +47,12 @@ kind, and add its row to the [README](../README.md) and its demo to
     its demo shows them.
 13. **Leave out what no game asks for.** An option nobody uses is code to read, test and port.
 
+## Demos
+
+A demo with somebody to steer is played with the mouse or without it. WASD walks. Left click and J do
+the first action, right click and K the second: a click goes to the mouse, a key the way you last
+walked. Other keys lie near WASD.
+
 ## Tests
 
 - Files in `tests/`, through the public API: `<feature>.rs` for the rules, `plugin.rs` for Bevy,

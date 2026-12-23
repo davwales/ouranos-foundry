@@ -6,19 +6,27 @@ use std::time::Duration;
 use bevy::diagnostic::FrameCount;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::reflect::enums::{DynamicEnum, DynamicVariant};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::PrimaryWindow;
 
-/// The frame to take the picture on, its path, and then `<frame>:<key>` for each key.
+/// The frame to take the picture on, its path, and then `<frame>:<input>` for each input.
 const SCRIPT: &str = "DEMO_SCRIPT";
 
 #[derive(Resource)]
 struct Script {
     picture: (u32, String),
-    keys: Vec<(u32, KeyCode, ButtonState)>,
+    inputs: Vec<(u32, Input)>,
+}
+
+#[derive(Clone, Copy)]
+enum Input {
+    Key(KeyCode, ButtonState),
+    Click(MouseButton, ButtonState),
+    Point(Vec2),
 }
 
 pub(crate) fn follow_script(app: &mut App) {
@@ -30,10 +38,10 @@ pub(crate) fn follow_script(app: &mut App) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(
             Duration::from_secs(1) / 60,
         ))
-        .add_systems(Update, (press_keys, take_picture));
+        .add_systems(Update, (play, take_picture));
 }
 
-/// `KeyD` taps a key, `+KeyD` holds it and `-KeyD` lets go.
+/// `KeyD` or `MouseLeft` taps, `+KeyD` holds and `-KeyD` lets go. `@900,360` points the mouse.
 fn parse(script: &str) -> Script {
     let mut words = script.split_whitespace();
     let frame = |word: &str| -> u32 { word.parse().expect("a frame is a number") };
@@ -42,40 +50,68 @@ fn parse(script: &str) -> Script {
         words.next().expect("the picture has a path").to_owned(),
     );
 
-    let mut keys = Vec::new();
+    let mut inputs = Vec::new();
     for word in words {
-        let (at, key) = word.split_once(':').expect("a key is <frame>:<key>");
+        let (at, input) = word.split_once(':').expect("an input is <frame>:<key>");
         let at = frame(at);
-        let name = key.trim_start_matches(['+', '-']);
-        let code = KeyCode::from_reflect(&DynamicEnum::new(name, DynamicVariant::Unit))
-            .unwrap_or_else(|| panic!("no key is called {name}"));
-        if !key.starts_with('-') {
-            keys.push((at, code, ButtonState::Pressed));
+        if let Some(place) = input.strip_prefix('@') {
+            let (x, y) = place.split_once(',').expect("a place is @<x>,<y>");
+            let number = |word: &str| word.parse().expect("x and y are numbers");
+            inputs.push((at, Input::Point(Vec2::new(number(x), number(y)))));
+            continue;
         }
-        if !key.starts_with('+') {
-            let released = if key.starts_with('-') { at } else { at + 1 };
-            keys.push((released, code, ButtonState::Released));
+        let name = input.trim_start_matches(['+', '-']);
+        let change = |state| match name {
+            "MouseLeft" => Input::Click(MouseButton::Left, state),
+            "MouseRight" => Input::Click(MouseButton::Right, state),
+            _ => Input::Key(
+                KeyCode::from_reflect(&DynamicEnum::new(name, DynamicVariant::Unit))
+                    .unwrap_or_else(|| panic!("no key is called {name}")),
+                state,
+            ),
+        };
+        if !input.starts_with('-') {
+            inputs.push((at, change(ButtonState::Pressed)));
+        }
+        if !input.starts_with('+') {
+            let released = if input.starts_with('-') { at } else { at + 1 };
+            inputs.push((released, change(ButtonState::Released)));
         }
     }
-    Script { picture, keys }
+    Script { picture, inputs }
 }
 
-fn press_keys(
+fn play(
     script: Res<Script>,
     frame: Res<FrameCount>,
-    window: Single<Entity, With<PrimaryWindow>>,
+    window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     mut keyboard: MessageWriter<KeyboardInput>,
+    mut mouse: MessageWriter<MouseButtonInput>,
 ) {
-    for &(at, key_code, state) in &script.keys {
-        if at == frame.0 {
-            keyboard.write(KeyboardInput {
-                key_code,
-                logical_key: Key::Unidentified(NativeKey::Unidentified),
-                state,
-                text: None,
-                repeat: false,
-                window: *window,
-            });
+    let (window, mut pointed) = window.into_inner();
+    for &(at, input) in &script.inputs {
+        if at != frame.0 {
+            continue;
+        }
+        match input {
+            Input::Key(key_code, state) => {
+                keyboard.write(KeyboardInput {
+                    key_code,
+                    logical_key: Key::Unidentified(NativeKey::Unidentified),
+                    state,
+                    text: None,
+                    repeat: false,
+                    window,
+                });
+            }
+            Input::Click(button, state) => {
+                mouse.write(MouseButtonInput {
+                    button,
+                    state,
+                    window,
+                });
+            }
+            Input::Point(place) => pointed.set_cursor_position(Some(place)),
         }
     }
 }

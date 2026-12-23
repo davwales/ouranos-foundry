@@ -2,7 +2,9 @@
 
 use std::collections::VecDeque;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 
 pub mod palette;
 mod shoot;
@@ -48,6 +50,33 @@ impl Log {
 /// Text at the bottom left. For how things are now; set it every frame.
 #[derive(Resource, Default)]
 pub struct Readout(pub String);
+
+/// Attacks for a 2D demo that is played with the mouse, or with the keys alone.
+#[derive(SystemParam)]
+pub struct Attacks<'w, 's> {
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
+    camera: Single<'w, 's, (&'static Camera, &'static GlobalTransform)>,
+}
+
+impl Attacks<'_, '_> {
+    /// Which way to attack, if this click or this key was just pressed. A click goes from `here` to
+    /// the mouse, and a key goes `ahead`.
+    pub fn way(&self, click: MouseButton, key: KeyCode, here: Vec3, ahead: Vec2) -> Option<Vec2> {
+        if self.mouse.just_pressed(click) {
+            Some(self.to_mouse(here).unwrap_or(ahead))
+        } else {
+            self.keys.just_pressed(key).then_some(ahead)
+        }
+    }
+
+    fn to_mouse(&self, here: Vec3) -> Option<Vec2> {
+        let (camera, place) = *self.camera;
+        let there = camera.viewport_to_world_2d(place, self.window.cursor_position()?);
+        (there.ok()? - here.xy()).try_normalize()
+    }
+}
 
 #[derive(Component)]
 struct LogText;
