@@ -6,8 +6,8 @@ Save slots for any game state. Anything that implements `ISaveable` can be saved
 
 | Type | Kind | Role |
 |------|------|------|
-| `ISaveable` | interface (`Core/Types`) | `SaveKey`, `Save()` → `Dictionary<string, Variant>`, `Load(data)`. It lives in Core, so any feature can implement it without referencing this one. In `Load`, `data.GetDictionary<TValue>(key)` (`SaveDataExtensions`, in `Core/Utils`) reads a saved sub-dictionary, empty when the key is missing. |
-| `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `SaveAsync(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Capture()`, `Forget(key)`, `ClearData()`. Static `Find(tree)`. |
+| `ISaveable` | interface (`Core/Types`) | `SaveKey`, `Save()` → `Dictionary<string, Variant>`, `Load(data)`. It lives in Core, so any feature can implement it without referencing this one. In `Load`, `data.GetDictionary<TValue>(key)` (`SaveDataExtensions`, in `Core/Utils`) reads a saved sub-dictionary, empty when the key is missing. `node.SetSaveKey(key)` (`SaveableExtensions`, same place) sets the key of a node created in code. |
+| `SaveManager` | Node | Saves and loads slots: `Save(slot, metadata?)`, `SaveAsync(slot, metadata?)`, `Load(slot)`, `HasSave`, `DeleteSave`, `GetSlots`, `GetSlotInfo`, `GetSlotHeader`, `GetSlotPath`. Held data: `RestoreOnEnter`, `Restore(saveable)`, `RestoreAll()`, `Capture()`, `Forget(key)`, `ForgetNode(node)`, `ClearData()`. Static `Find(tree)`. |
 | `SaveSlotInfo` | record | A slot's header: `Version`, `SavedAt` (UTC), the `Metadata` passed to `Save`, and `IsBackup`. |
 
 ## Usage
@@ -57,6 +57,25 @@ if (saves.Load("slot1"))
 
 The same goes for every later scene change: nodes of the next level pick up their entries when they appear. Call `ClearData()` before starting a new game, so its nodes don't. The manager must outlive the scenes (an autoload, set up as a scene so `RestoreOnEnter` can be ticked).
 
+### Spawned nodes
+
+A save holds the state of nodes, not the nodes themselves, and finds each by its path. An enemy spawned where another one died has the same path, so it would load the dead one's state. Name each one uniquely before `AddChild`, which covers every saveable under it, and forget it when it dies:
+
+```csharp
+// Spawning. The spawner is an ISaveable that saves _nextId and the names of the living.
+var enemy = EnemyScene.Instantiate();
+enemy.Name = $"Enemy{_nextId++}";
+AddChild(enemy);
+
+// Dying.
+SaveManager.Find(GetTree())?.ForgetNode(enemy);
+enemy.QueueFree();
+```
+
+In its `Load`, the spawner takes out the enemies that are there (`RemoveChild`, then `QueueFree`, so that their names are free at once) and spawns the saved names again; with `RestoreOnEnter` each picks up its state as it enters the tree. The manager warns when it saves a node by a name Godot generated (`@Node2D@12`), which the next run may give to another node.
+
+A node whose path changes, such as a companion who follows the player between levels, needs a key instead. Set it before `AddChild`: `companion.GetNode<HealthComponent>("Health").SetSaveKey("companion/health")`.
+
 ### Saving in the background
 
 `Save` reads every saveable, encodes the file and flushes it to disk before it returns, which costs a frame or more once a save is large. `SaveAsync` reads the saveables straight away, on the main thread, and does the encoding and writing on a worker thread:
@@ -97,14 +116,14 @@ func load(data: Dictionary) -> void:
     coins = data["coins"]
 ```
 
-`Save`, `Load`, `HasSave`, `DeleteSave`, `GetSlots`, `Capture`, `Forget`, `RestoreAll` and `ClearData` are callable from GDScript. `GetSlotHeader(slot)` is `GetSlotInfo` as a dictionary: `version`, `saved_at` (Unix seconds), `metadata` and `backup`, or empty when there is no readable save. `SaveAsync`, `Register`, `Restore` and `Find` are C#-only; from GDScript use the group and `get_tree().get_first_node_in_group("save_manager")`.
+`Save`, `Load`, `HasSave`, `DeleteSave`, `GetSlots`, `Capture`, `Forget`, `ForgetNode`, `RestoreAll` and `ClearData` are callable from GDScript. `GetSlotHeader(slot)` is `GetSlotInfo` as a dictionary: `version`, `saved_at` (Unix seconds), `metadata` and `backup`, or empty when there is no readable save. `SaveAsync`, `Register`, `Restore` and `Find` are C#-only; from GDScript use the group and `get_tree().get_first_node_in_group("save_manager")`.
 
 ## Semantics
 
-- **Keys.** Each saveable's data is stored under its `SaveKey`, which must be unique and stable across runs. A node with an empty `SaveKey` is keyed by its scene-tree path, which is stable for nodes placed in a scene but not for nodes spawned at runtime with generated names; give those an explicit key. When two saveables share a key, the first is saved and an error is pushed for the second.
+- **Keys.** Each saveable's data is stored under its `SaveKey`, which must be unique and stable across runs. A node with an empty `SaveKey` is keyed by its scene-tree path, which is stable for nodes placed in a scene; see [Spawned nodes](#spawned-nodes) for the others. When two saveables share a key, the first is saved and an error is pushed for the second.
 - **Data.** `Save()` returns Variant-compatible values: numbers, strings, vectors, colours, packed arrays, and arrays and dictionaries of them. Godot objects and resources aren't saved. `Load` gets every value back with its type intact (an `int` stays an `int`, a `Vector2I` stays a `Vector2I`). The manager copies what `Save()` returns and what it passes to `Load`, so a saveable may return and keep its own arrays and dictionaries. Throw from `Load` when the data can't be used.
 - **Loading.** `Load` restores every saveable that has an entry in the slot and leaves the others alone. When a saveable throws, the others still load; `LoadFailed` then lists each failure as `key: message`. A slot that is missing, from a newer version, or corrupt with no usable backup loads nothing.
-- **Absent saveables.** The manager keeps the data of the last save or load. A save updates it once every saveable has been read, even if writing the file then fails. An entry whose saveable isn't present (it belongs to another level, or hasn't spawned yet) is carried into the next save rather than dropped. Call `Forget(key)` for one that is gone for good (a destroyed enemy), and `ClearData()` when a new game starts.
+- **Absent saveables.** The manager keeps the data of the last save or load. A save updates it once every saveable has been read, even if writing the file then fails. An entry whose saveable isn't present (it belongs to another level, or hasn't spawned yet) is carried into the next save rather than dropped. Call `ForgetNode(node)` or `Forget(key)` for one that is gone for good (a destroyed enemy), and `ClearData()` when a new game starts.
 - **Restoring later.** With `RestoreOnEnter`, a group node is restored after its own `_Ready`, so start-up values (full health) don't replace the saved ones; a parent's `_Ready` runs later still and sees the restored state. A node that leaves the tree and enters it again is not restored a second time. Without it, call `Restore(saveable)` per saveable or `RestoreAll()` once the scene is in. The held data changes on `Save`, `Load` and `Capture()`: call `Capture()` before leaving a level whose state should be there on the way back (opened chests, a defeated boss), without writing a file.
 - **Settings and other separate files.** A manager saves and loads every node in its `SaveGroup`, so a second manager that only changes `SaveDirectory` still writes, and on `Load` rolls back, all game state. For a settings file, clear `SaveGroup` on that manager: it then handles only what you `Register` (e.g. the `AudioManager`). Alternatively give it a group of its own.
 - **Atomic writes.** A slot is written to `<slot>.json.tmp`, flushed to disk and swapped in for the old file, so a crash mid-save leaves the previous save intact. A failed save writes nothing.

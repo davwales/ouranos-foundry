@@ -18,7 +18,8 @@ public interface ISaveable
 {
     /// <summary>
     /// The key the data is stored under. It must be unique within a save and stable across
-    /// runs. A Node may return an empty string to be keyed by its scene-tree path.
+    /// runs. A Node may return an empty string to be keyed by its scene-tree path; a spawned
+    /// one then needs a unique Name.
     /// </summary>
     string SaveKey { get; }
 

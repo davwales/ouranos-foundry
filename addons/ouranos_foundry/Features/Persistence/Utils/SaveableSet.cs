@@ -60,6 +60,14 @@ internal sealed class SaveableSet
                 continue;
             }
 
+            // Godot names a node "@Type@number" when it has no name or its name is taken.
+            if (key.Contains("/@"))
+            {
+                GD.PushWarning(
+                    $"SaveManager: {key} has a generated name, so another node may load its state. Set a unique Name before AddChild, or a SaveKey."
+                );
+            }
+
             if (!byKey.TryAdd(key, saveable) && !ReferenceEquals(byKey[key], saveable))
             {
                 GD.PushError($"SaveManager: two saveables use the SaveKey '{key}'; skipping one.");

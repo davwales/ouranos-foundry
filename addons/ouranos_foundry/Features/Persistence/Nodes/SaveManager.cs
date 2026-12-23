@@ -282,6 +282,28 @@ public partial class SaveManager : Node
         return _data.Remove(key);
     }
 
+    /// <summary>
+    /// <c>Forget</c> for a spawned node that is gone for good, such as a killed enemy: drops
+    /// the held entries of every saveable in <paramref name="node"/> and under it. Call it
+    /// before the node leaves the tree. Returns false when there were none.
+    /// </summary>
+    public bool ForgetNode(Node node)
+    {
+        var forgotten = false;
+        foreach (var child in node.FindChildren("*", owned: false).Prepend(node))
+        {
+            if (
+                ScriptSaveable.From(child) is { } saveable
+                && SaveableSet.ResolveKey(saveable) is { } key
+            )
+            {
+                forgotten |= Forget(key);
+            }
+        }
+
+        return forgotten;
+    }
+
     /// <summary>False, with an error, when <paramref name="slot"/> isn't a valid name.</summary>
     public bool HasSave(string slot)
     {
