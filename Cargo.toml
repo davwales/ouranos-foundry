@@ -15,6 +15,7 @@ publish = false
 # Every shared version lives here. A crate adds only the features it needs.
 [workspace.dependencies]
 ouranos_effects = { path = "crates/ouranos_effects" }
+ouranos_interaction = { path = "crates/ouranos_interaction" }
 ouranos_rng = { path = "crates/ouranos_rng" }
 
 # Only the demos use all of Bevy.

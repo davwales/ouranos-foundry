@@ -1,4 +1,4 @@
-# ADR 0002: A change returns what happened; plugins write messages
+# ADR 0002: A change returns what happened, and Bevy announces it as one message
 
 **Status:** accepted
 
@@ -16,11 +16,17 @@ thing again, and later handlers saw events out of order or about a state that no
 
 ## Decision
 
-Methods that change state return a report, marked `#[must_use]`. For what happens over time, the
-plugin writes the reports as messages. Library crates add no observers.
+Methods that change state return a report, marked `#[must_use]`. In Bevy, a system parameter
+(`EffectsMut`) makes the change and writes the same report as a message, and the plugin does so for
+what happens over time. A crate has one message type for everything it announces. Library crates
+add no observers.
 
 ## Consequences
 
-- The code that causes a change handles its result on the next line.
+- Whichever system causes a change, every other system can hear of it, in the order it happened.
+  Two message types would lose the order between them.
+- A system that changes the component directly is not announced. Sometimes that is what it wants.
 - A reader may see a message about an entity that is gone by then, and has to put up with that.
+- The system parameter borrows the component mutably, so a system reads it through the parameter
+  too, not through a second query.
 - A game that wants an observer can trigger one from a message in three lines.

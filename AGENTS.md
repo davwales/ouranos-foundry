@@ -38,7 +38,8 @@ Automation/shoot.sh effects 120     # picture of its 120th frame, without openin
 ## Workflow
 
 1. Branch off `origin/main`: `feat/…`, `fix/…`, `refactor/…`, `docs/…`, `ci/…`.
-2. Write the tests with the code, and update the README in the same change: it is the spec.
+2. Write the tests with the code, and update the README in the same change: it is the spec, and
+   its examples run as tests.
 3. Run `check.sh`. Then run the demo and look at the picture.
 4. Open a pull request from the [template](docs/templates/pull-request.md) without being asked.
    Its title is a Conventional Commit, with `!` when a game has to change its code.
@@ -65,18 +66,35 @@ kind, and add its row to `README.md` and its demo to `demos/src/bin/`.
 
 ## Patterns
 
+`ouranos_effects` shows all of them. When in doubt, do what it does.
+
 1. **Ids are the game's own type.** Take a generic `K`, never a string. State is kept in order
    (`Vec`, `BTreeMap`), so saves and reports come out the same every time.
-2. **A change returns what happened. Nothing calls back.** No closures stored, no observers.
-3. **The plugin reports what happens over time as messages.** Systems that read messages put up
-   with entities that are gone.
-4. **The order within one step is written in the README and tested.**
-5. **Time and randomness are passed in:** `advance(dt)` and `&mut impl Rng`. The plugin runs in
-   `FixedUpdate` unless the game names another schedule.
-6. **Plain state never holds an `Entity`.** Who caused something is a type the game chooses.
-7. **Saving is `serde`, behind a feature.** Save ids, never definitions. Loading reports nothing.
-8. **Bad configuration is an error when it is built.** Nothing panics, and no system returns an
-   error.
-9. **One `<Name>Plugin` and one `<Name>Systems` set per crate,** built on `bevy_ecs` and the like,
-   never on `bevy`.
-10. **No UI, no sound, no input keys.** A crate offers what those need, and its demo shows them.
+2. **A change returns what happened. Nothing calls back.** No closures stored, no observers. The
+   report is `#[must_use]`.
+3. **In Bevy, one system parameter makes changes and announces them:** `<Component>Mut`, such as
+   `EffectsMut`. All that a crate announces is one message type, or its order would be lost.
+4. **An entity may be gone.** Then the system parameter does nothing and says so, and the README
+   says that messages can outlive their entity.
+5. **The order within one step is in the README and tested.**
+6. **Time and randomness are passed in:** `advance(dt)` in `f64` seconds, and `&mut impl Rng`,
+   drawn from with `ouranos_rng::Draw`. The plugin runs in `FixedUpdate` unless the game names
+   another schedule, or none.
+7. **`Changed<T>` means something happened,** not that a clock moved. Bypass it for a countdown.
+8. **Plain state never holds an `Entity`.** Who caused something is a type the game chooses.
+9. **Saving is `serde`, behind a feature.** Save ids, never definitions. Loading reports nothing.
+10. **Bad configuration is an error when it is built.** Nothing panics, and no system returns an
+    error. What can only show at run time is logged and skipped.
+11. **One `<Name>Plugin` and one `<Name>Systems` set per crate,** built on `bevy_ecs` and the like,
+    never on `bevy`.
+12. **No UI, no sound, no input keys, no text for the player.** A crate offers what those need, and
+    its demo shows them.
+13. **Leave out what no game asks for.** An option nobody uses is code to read, test and port.
+
+## Tests
+
+- Files in `tests/`, through the public API: `<feature>.rs` for the rules, `plugin.rs` for Bevy,
+  `save.rs` for `serde`. Each says in its first line what it covers.
+- A test is named after the rule it proves: `a_hold_uses_it_once_when_it_is_complete`.
+- **See it fail.** Break the code and check that a test notices. A test of "runs after the set"
+  must add its own system before the plugin, or it passes by luck.
