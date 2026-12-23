@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Godot;
 using Ouranos.Foundry.Features.Dialogue.Types;
 using Ouranos.Foundry.Features.Dialogue.Utils;
+using FileAccess = Godot.FileAccess;
 
 namespace Ouranos.Foundry.Features.Dialogue.Resources;
 

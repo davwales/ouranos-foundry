@@ -2,6 +2,7 @@
 
 using Godot;
 using Ouranos.Foundry.Features.Health.Utils;
+using Range = Godot.Range;
 
 namespace Ouranos.Foundry.Features.Health.Nodes;
 
