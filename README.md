@@ -48,7 +48,7 @@ ouranos_health = { path = "../ouranos-foundry/crates/ouranos_health" }
 ## Demos
 
 ```bash
-scripts/setup.sh   # once
+scripts/setup.sh      # once
 cargo demo effects
 ```
 
@@ -69,4 +69,5 @@ under that tag, and the `addon` branch still installs it.
 
 ## Contributing
 
-Start with [`AGENTS.md`](AGENTS.md), whoever or whatever you are.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to make a change, and
+[`docs/crates.md`](docs/crates.md) for how a crate is built.

@@ -17,7 +17,7 @@ game to wrap it.
 
 ## Decision
 
-The third, with three kinds of crate: **pure**, **stateful** and **bevy** (see `AGENTS.md`). The
+The third, with three kinds of crate: **pure**, **stateful** and **bevy** (see [`docs/crates.md`](../crates.md)). The
 `bevy` feature is off by default and only ever adds. `check.sh` builds the first two without Bevy.
 
 ## Consequences

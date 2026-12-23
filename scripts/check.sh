@@ -19,7 +19,7 @@ format() {
     cargo fmt --all --check || fail "run 'cargo fmt --all'"
 }
 
-# What AGENTS.md says about crates, as far as a script can tell.
+# What docs/crates.md says, as far as a script can tell.
 rules() {
     local bevy crates name version kind features direct tree twice
     # The same line names the branch games follow (.github/workflows/bevy-branch.yml).

@@ -3,7 +3,7 @@
 # Pictures taken by scripts/shoot.sh
 /shots/
 
-# Personal agent settings and worktrees. The shared rules are in AGENTS.md.
+# Personal agent settings and worktrees.
 /.claude/
 CLAUDE.local.md
 AGENTS.local.md

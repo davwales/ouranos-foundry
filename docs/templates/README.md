@@ -7,7 +7,7 @@
 | [issues/tech-debt.md](issues/tech-debt.md) | Cleanup that games don't notice |
 | [pull-request.md](pull-request.md) | Every pull request |
 
-- **An issue should let an agent finish alone.** Say what done looks like in a way a test or a
+- **An issue should be enough to finish the work without asking.** Say what done looks like in a way a test or a
   picture can show.
 - **Issue titles:** `<Area> | <Title>`, where the area is a crate without its prefix (`Effects`) or
   `Tooling`.
