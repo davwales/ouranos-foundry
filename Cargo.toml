@@ -17,6 +17,7 @@ publish = false
 ouranos_effects = { path = "crates/ouranos_effects" }
 ouranos_interaction = { path = "crates/ouranos_interaction" }
 ouranos_rng = { path = "crates/ouranos_rng" }
+ouranos_stats = { path = "crates/ouranos_stats" }
 
 # Only the demos use all of Bevy.
 bevy = { version = "0.20.1", default-features = false }
