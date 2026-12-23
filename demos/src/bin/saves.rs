@@ -397,9 +397,10 @@ fn menu(
                 }
             }
             Err(SaveError::Empty(_)) => ("empty".to_owned(), palette::MUTED),
-            Err(SaveError::Damaged { .. }) => {
-                ("damaged, and so is\nits backup".to_owned(), palette::ENEMY)
-            }
+            Err(SaveError::Damaged { .. }) => (
+                "damaged, and without\na good backup".to_owned(),
+                palette::ENEMY,
+            ),
             Err(problem) => (problem.to_string(), palette::ENEMY),
         };
         text.0 = format!("{slot}\n{says}");
