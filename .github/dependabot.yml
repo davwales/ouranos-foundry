@@ -19,3 +19,6 @@ updates:
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "avian*"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Has to be the version that Bevy uses.
+      - dependency-name: "glam"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
