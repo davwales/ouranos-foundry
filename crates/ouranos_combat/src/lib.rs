@@ -10,7 +10,7 @@ mod physics_3d;
 mod plugin;
 
 pub use combat::{CombatMessage, CombatMut, Contact, Hit};
-pub use components::{Hitbox, Hurtbox, Projectile};
+pub use components::{CombatRoot, Hitbox, Hurtbox, Projectile};
 pub use plugin::{CombatPlugin, CombatSystems};
 
 /// What a hit carries: damage, its type, knockback. Implemented for everything that fits.

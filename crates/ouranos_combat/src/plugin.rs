@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{InternedScheduleLabel, ScheduleLabel};
 use bevy_time::Time;
 
-use crate::{CombatMessage, CombatMut, Payload, Projectile, Team};
+use crate::{CombatMessage, CombatMut, CombatRoot, Payload, Projectile, Team};
 
 /// Finds out what every hitbox touches, flies the projectiles, and counts the time.
 ///
@@ -55,7 +55,8 @@ impl<P, T> CombatPlugin<P, T> {
 
 impl<P: Payload, T: Team> Plugin for CombatPlugin<P, T> {
     fn build(&self, app: &mut App) {
-        app.register_type::<Projectile>()
+        app.register_type::<CombatRoot>()
+            .register_type::<Projectile>()
             .add_message::<CombatMessage<P>>();
         match self.detection {
             #[cfg(feature = "avian2d")]

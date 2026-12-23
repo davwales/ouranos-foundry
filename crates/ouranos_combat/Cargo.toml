@@ -13,8 +13,8 @@ kind = "bevy"
 
 [features]
 default = []
-avian2d = ["dep:avian2d", "dep:log"]
-avian3d = ["dep:avian3d", "dep:log"]
+avian2d = ["dep:avian2d"]
+avian3d = ["dep:avian3d"]
 
 [dependencies]
 avian2d = { workspace = true, optional = true }
@@ -24,7 +24,7 @@ bevy_ecs.workspace = true
 bevy_math.workspace = true
 bevy_reflect.workspace = true
 bevy_time.workspace = true
-log = { workspace = true, optional = true }
+log.workspace = true
 
 [dev-dependencies]
 bevy_transform.workspace = true

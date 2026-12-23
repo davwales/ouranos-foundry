@@ -94,6 +94,7 @@ Turn on the feature `avian2d` or `avian3d`, and use `new_2d` or `new_3d` to matc
 | `Hitbox` | What hits: its payload, team, source, and `rehit_every`. A component next to a `Collider`. |
 | `Hurtbox` | What can be hit: its team, owner, and `invulnerable_after_hit`. A component next to a `Collider`. |
 | `Projectile` | Makes a hitbox fly: `velocity`, `range`, `lifetime`, `pierce`. A component. |
+| `CombatRoot` | Marks a character that is a child of a level. A component without data. |
 | `CombatMut` | Swings, hits and protects from any system. A system parameter. |
 | `CombatMessage` | What happened. `Hit` is the one that hurts. |
 
@@ -113,8 +114,10 @@ Turn on the feature `avian2d` or `avian3d`, and use `new_2d` or `new_3d` to matc
 - **Nobody hits themselves.** `hit.source` is who is credited: the one named with `.by(…)`, or else
   the topmost parent of the hitbox. `hit.target` is whose hurtbox it is: the one named with
   `.of(…)`, or else its topmost parent. If these are the same, there is no hit.
-- **Characters that are children of a level** have the level as their topmost parent, and then
-  nobody hits anybody. Name them with `.by(…)` and `.of(…)`.
+- **If your characters are children of a level,** put a `CombatRoot` on each of them, and on
+  barrels too. The nearest one above a hitbox or a hurtbox then counts as its topmost parent.
+  Without it that would be the level, and nobody hits anybody. If they have different teams, a
+  warning says so.
 - **Once per swing.** A swing hits each hurtbox once. With `rehit_every` it hits whoever is still
   there again, each on their own clock. Swinging again starts afresh, also in the middle of a swing.
 - **A refused hit isn't used up.** An invulnerable target is not hit, and nothing is announced. A
@@ -140,7 +143,7 @@ A hitbox finds what is on the layers its `CollisionLayers` filter for. What the 
 for doesn't matter. Without `CollisionLayers`, it finds everything.
 
 - **What a projectile finds** is a target if it is a `Hurtbox`. Anything else is a wall, unless it is
-  a `Sensor` or belongs to who shot it, as named with `.by(…)`.
+  a `Sensor` or belongs to who shot it, as named with `.by(…)` or marked with `CombatRoot`.
 - **The body around a hurtbox is a wall too.** If a character has a body and a smaller hurtbox in it,
   give bodies a layer that projectiles don't filter for. If the body is itself the `Hurtbox`,
   nothing needs to be done.

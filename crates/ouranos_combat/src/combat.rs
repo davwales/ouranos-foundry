@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_math::{FloatOrd, Vec3};
 
 use crate::components::runs_out;
-use crate::{Hitbox, Hurtbox, Payload, Projectile, Team};
+use crate::{CombatRoot, Hitbox, Hurtbox, Payload, Projectile, Team};
 
 /// Something happened in a fight. Every entity in it may be gone by the time this is read.
 #[derive(Message, Clone, Debug, PartialEq)]
@@ -84,6 +84,8 @@ pub struct CombatMut<'w, 's, P: Payload, T: Team = ()> {
     hurtboxes: Query<'w, 's, (Entity, &'static mut Hurtbox<T>)>,
     projectiles: Query<'w, 's, &'static mut Projectile>,
     parents: Query<'w, 's, &'static ChildOf>,
+    roots: Query<'w, 's, (), With<CombatRoot>>,
+    warned: Local<'s, bool>,
     messages: MessageWriter<'w, CombatMessage<P>>,
     commands: Commands<'w, 's>,
 }
@@ -116,10 +118,23 @@ impl<P: Payload, T: Team> CombatMut<'_, '_, P, T> {
         else {
             return false;
         };
-        let source = from.source.unwrap_or_else(|| self.topmost(hitbox));
-        let target = to.owner.unwrap_or_else(|| self.topmost(hurtbox));
-        let allies = from.team.is_some() && from.team == to.team;
-        if source == target || allies || to.is_invulnerable() {
+        let source = from.source.unwrap_or_else(|| self.whose(hitbox));
+        let target = to.owner.unwrap_or_else(|| self.whose(hurtbox));
+        let has_teams = from.team.is_some() && to.team.is_some();
+        let allies = has_teams && from.team == to.team;
+        if source == target {
+            // Nobody is on two teams, so these are two characters. Without a word, they would only
+            // never hit each other.
+            if has_teams && !allies && !*self.warned {
+                *self.warned = true;
+                log::warn!(
+                    "{hitbox} never hits {hurtbox}, because both belong to {source}. \
+                     If that is a level, put a CombatRoot on every character in it"
+                );
+            }
+            return false;
+        }
+        if allies || to.is_invulnerable() {
             return false;
         }
 
@@ -207,9 +222,10 @@ impl<P: Payload, T: Team> CombatMut<'_, '_, P, T> {
         ) else {
             return Vec3::ZERO;
         };
-        // Only one that is named has its walls spared: the topmost parent may be the whole level.
-        let shooter = hitbox.source;
-        let source = shooter.unwrap_or_else(|| self.topmost(projectile));
+        // Only one that is named or marked has its walls spared: the topmost parent may be the
+        // whole level.
+        let shooter = hitbox.source.or_else(|| self.marked(projectile));
+        let source = shooter.unwrap_or_else(|| self.whose(projectile));
         // A velocity that is not finite comes back as no speed at all.
         let (direction, speed) = flight.velocity.normalize_and_length();
         let length = (speed * seconds as f32).min(flight.range).max(0.0);
@@ -299,8 +315,16 @@ impl<P: Payload, T: Team> CombatMut<'_, '_, P, T> {
         }
     }
 
-    fn topmost(&self, entity: Entity) -> Entity {
-        self.parents.root_ancestor(entity)
+    fn whose(&self, entity: Entity) -> Entity {
+        self.marked(entity)
+            .unwrap_or_else(|| self.parents.root_ancestor(entity))
+    }
+
+    /// The nearest [`CombatRoot`], which may be the entity itself.
+    fn marked(&self, entity: Entity) -> Option<Entity> {
+        core::iter::once(entity)
+            .chain(self.parents.iter_ancestors(entity))
+            .find(|above| self.roots.contains(*above))
     }
 
     fn belongs_to(&self, entity: Entity, owner: Entity) -> bool {

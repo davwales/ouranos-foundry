@@ -1,6 +1,7 @@
 //! Who hits whom, how often, invulnerability and flight, without any physics.
 #![allow(clippy::unwrap_used)]
 
+use std::cell::RefCell;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -11,7 +12,7 @@ use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use ouranos_combat::CombatMessage::{
     Blocked, Expired, Hit, InvulnerabilityEnded, InvulnerabilityStarted,
 };
-use ouranos_combat::{CombatPlugin, Contact, Projectile};
+use ouranos_combat::{CombatPlugin, CombatRoot, Contact, Projectile};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Team {
@@ -209,6 +210,79 @@ fn who_is_named_comes_before_who_is_above() {
     let body = world.spawn((hurtbox().of(ghost), ChildOf(level)));
     assert!(world.touch(arrow, body));
     assert_eq!(world.seen_hits(), [(archer, ghost)]);
+}
+
+#[test]
+fn in_a_level_the_marked_ones_are_told_apart() {
+    let mut world = World::new();
+    let level = world.spawn(());
+    let mut character = |team| {
+        let root = world.spawn((CombatRoot, ChildOf(level)));
+        let arm = world.spawn(ChildOf(root));
+        let sword = world.spawn((hitbox().team(team), ChildOf(arm)));
+        let body = world.spawn((hurtbox().team(team), ChildOf(root)));
+        (root, sword, body)
+    };
+    let (knight, sword, own_body) = character(Team::Red);
+    let (ghost, _, body) = character(Team::Blue);
+    let barrel = world.spawn((CombatRoot, hurtbox(), ChildOf(level)));
+
+    assert!(!world.touch(sword, own_body));
+    assert!(world.touch(sword, body));
+    assert!(world.touch(sword, barrel));
+    assert_eq!(world.seen_hits(), [(knight, ghost), (knight, barrel)]);
+}
+
+#[test]
+fn unmarked_characters_in_a_level_are_warned_about_once() {
+    thread_local!(static WARNINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) });
+    struct Logger;
+    impl log::Log for Logger {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, record: &log::Record) {
+            WARNINGS.with_borrow_mut(|warnings| warnings.push(record.args().to_string()));
+        }
+        fn flush(&self) {}
+    }
+    log::set_logger(&Logger).unwrap();
+    log::set_max_level(log::LevelFilter::Warn);
+
+    let mut world = World::new();
+    let level = world.spawn(());
+    let sword = world.spawn((hitbox().team(Team::Red), ChildOf(level)));
+    let own_body = world.spawn((hurtbox().team(Team::Red), ChildOf(level)));
+    let body = world.spawn((hurtbox().team(Team::Blue), ChildOf(level)));
+    let touch = move |hurtbox| {
+        move |combat: &mut CombatMut| {
+            assert!(!combat.touch(sword, hurtbox, AT));
+            assert!(!combat.touch(sword, hurtbox, AT));
+        }
+    };
+    world.act(touch(own_body));
+    assert!(WARNINGS.with_borrow(Vec::is_empty));
+    world.act(touch(body));
+    WARNINGS.with_borrow(|warnings| {
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("CombatRoot"), "{warnings:?}");
+    });
+}
+
+#[test]
+fn a_shot_from_the_hand_of_a_marked_one_spares_their_body() {
+    let mut world = World::new();
+    let level = world.spawn(());
+    let archer = world.spawn((CombatRoot, ChildOf(level)));
+    let body = world.spawn(ChildOf(archer));
+    let door = world.spawn(ChildOf(level));
+    let arrow = world.spawn((hitbox(), Projectile::new_2d(Vec2::X), ChildOf(archer)));
+    world.fly(arrow, 1.0, &[wall(body, 0.1), wall(door, 0.5)]);
+    let seen = world.seen();
+    assert!(
+        matches!(seen[..], [Blocked { by, source, .. }] if by == door && source == archer),
+        "{seen:?}"
+    );
 }
 
 #[test]

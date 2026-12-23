@@ -17,7 +17,8 @@ pub struct Hitbox<P: Payload, T: Team = ()> {
     pub payload: P,
     /// It spares hurtboxes of its own team. `None` spares nobody.
     pub team: Option<T>,
-    /// Who is credited, and never hit by it. `None` is the topmost parent, or the hitbox itself.
+    /// Who is credited, and never hit by it. `None` is the nearest [`CombatRoot`] above, or else
+    /// the topmost parent.
     pub source: Option<Entity>,
     /// How many seconds pass before it hits the same hurtbox again. `None` is once per swing.
     pub rehit_every: Option<f64>,
@@ -109,7 +110,7 @@ impl<P: Payload, T: Team> Hitbox<P, T> {
 pub struct Hurtbox<T: Team = ()> {
     /// Hitboxes of the same team spare it. `None` is hit by everyone.
     pub team: Option<T>,
-    /// Whose it is. `None` is the topmost parent, or the hurtbox itself.
+    /// Whose it is. `None` is the nearest [`CombatRoot`] above, or else the topmost parent.
     pub owner: Option<Entity>,
     /// How many seconds it is invulnerable after every hit.
     pub invulnerable_after_hit: f64,
@@ -181,6 +182,14 @@ impl<T: Team> Hurtbox<T> {
         over && self.expose()
     }
 }
+
+/// Marks a character, or a barrel, that is itself a child of something, such as a level. The
+/// hitboxes and hurtboxes below it are its own.
+///
+/// What has no parent needs no mark.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[reflect(Component)]
+pub struct CombatRoot;
 
 /// Makes a [`Hitbox`] fly, from the moment it is spawned until it is used up, blocked or expired.
 /// Then it is despawned.
