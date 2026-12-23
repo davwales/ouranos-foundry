@@ -3,6 +3,7 @@
 using Godot;
 using Ouranos.Foundry.Core.Utils;
 using Ouranos.Foundry.Features.Interaction.Types;
+using Range = Godot.Range;
 
 namespace Ouranos.Foundry.Features.Interaction.Nodes;
 

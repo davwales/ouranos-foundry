@@ -143,7 +143,7 @@ Tooling enforces the following:
 - **Null checks:** use `is null` / `is not null`, never `== null`.
 - **No null-forgiving operator (`!`) outside tests.** Use a real check (`is not null`, pattern matching, `?.`, `??`) or restructure so the compiler can see the value isn't null. To emit a nullable object through a signal, use `NullableVariant.From` (`Core/Utils`).
 - **Modern C# is welcome:** primary constructors, collection expressions (`[]`, `[.. x]`) and C# 14 `field`-backed properties.
-- **No global usings.** Every file declares its own `using` directives (`System`, `System.Collections.Generic`, `System.Linq`, `Godot`, …). The addon compiles inside consumer assemblies, so a global using would either be missing there or leak into the consumer's code. `dotnet format` removes unused ones.
+- **No global usings.** Every file declares its own `using` directives (`System`, `System.Collections.Generic`, `System.Linq`, `Godot`, …). The addon compiles inside consumer assemblies, so a global using would either be missing there or leak into the consumer's code. `dotnet format` removes unused ones. A consumer may enable `ImplicitUsings`, so alias a Godot type that shares its name with a `System` one: `using Range = Godot.Range;`.
 - **`#nullable enable`** goes at the top of every file under `addons/`, so that annotations work in consumer projects that don't enable nullable.
 - **XML doc comments are optional.** Use them for non-obvious behaviour, constraints or algorithmic intent, and escape `<`/`>` as `&lt;`/`&gt;`.
 - **Nullable** is enabled in every project; addon files also carry `#nullable enable` (see above).

@@ -1,6 +1,7 @@
 #nullable enable
 
 using Godot;
+using Range = Godot.Range;
 
 namespace Ouranos.Foundry.Features.Health.Utils;
 
