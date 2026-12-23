@@ -56,13 +56,19 @@ struct LogText;
 struct ReadoutText;
 
 fn spawn_overlay(mut commands: Commands, title: &str, help: &str) {
-    let at = |left, right, top, bottom| Node {
-        position_type: PositionType::Absolute,
-        left,
-        right,
-        top,
-        bottom,
-        ..default()
+    let at = |left, right, top, bottom| {
+        (
+            Node {
+                position_type: PositionType::Absolute,
+                left,
+                right,
+                top,
+                bottom,
+                ..default()
+            },
+            // Or it can't be read where the scene moves behind it.
+            BackgroundColor(palette::BACKGROUND.with_alpha(0.8)),
+        )
     };
     let edge = px(24);
 
