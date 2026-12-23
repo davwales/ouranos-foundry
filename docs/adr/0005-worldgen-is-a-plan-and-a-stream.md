@@ -25,9 +25,9 @@ The third. `ouranos_worldgen` has two halves that don't know each other:
 - **`WorldPlan`** is plain Rust. From a seed and rules it places regions, each with a biome, towns
   that keep their distance, and roads that connect them all. It answers what is at a tile:
   `biome_at`, `town_at`, `road_at`.
-- **Chunks** are streamed by the plugin. The game implements one trait: `generate(&self, at)` returns
-  its own chunk component, built on a background thread. Entities with a `ChunkLoader` say where
-  chunks are wanted, in 2D or on the ground of a 3D world.
+- **Chunks** are streamed by the plugin. The game implements one trait: `generate(&self, at, grid)`
+  returns its own chunk component, or several, built on a background thread. Entities with a
+  `ChunkLoader` say where chunks are wanted, in 2D or on the ground of a 3D world.
 
 What used to be a pass is a function that `generate` calls, in the order it is written.
 
@@ -36,6 +36,8 @@ What used to be a pass is a function that `generate` calls, in the order it is w
 - **The world is a resource.** Inserting one starts it, inserting another replaces every chunk, and
   removing it clears them. That is the whole new-game flow.
 - **A place to keep loaded** is an entity with a `ChunkLoader`, like the player.
+- **It runs in `PreUpdate`,** not in `FixedUpdate` like the other plugins. How long a chunk takes has
+  nothing to do with the game's time, which may well be paused behind a loading screen.
 
 ## Consequences
 

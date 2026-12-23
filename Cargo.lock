@@ -2297,6 +2297,7 @@ dependencies = [
  "ouranos_rng",
  "ouranos_saves",
  "ouranos_stats",
+ "ouranos_worldgen",
  "serde",
 ]
 
@@ -4089,6 +4090,21 @@ dependencies = [
  "bevy_ecs",
  "bevy_reflect",
  "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ouranos_worldgen"
+version = "0.0.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "bevy_tasks",
+ "bevy_transform",
+ "glam",
+ "ouranos_rng",
  "serde",
  "serde_json",
 ]
