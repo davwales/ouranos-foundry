@@ -190,7 +190,7 @@ fn setup(
         })
         .with_children(|panel| {
             panel.spawn((
-                Text::new("Chests with it in them, and in white what to expect"),
+                Text::new("How many chests had it, and in white the odds"),
                 TextFont::from_font_size(14.0),
                 TextColor(palette::MUTED),
             ));
@@ -391,7 +391,7 @@ fn show_tally(
     for (Numbers(index), mut text) in &mut numbers {
         let item = Item::ALL[*index];
         text.0 = format!(
-            "{item:?} ({}): {:.1}%, about {:.1}% expected",
+            "{item:?} ({}): {:.1}%, expected {:.1}%",
             item.rarity().0,
             100.0 * shares[*index],
             100.0 * tally.expected[*index],
