@@ -21,6 +21,7 @@ bevy = { workspace = true, features = [
     # Names the system in a panic.
     "debug",
 ] }
+ouranos_abilities = { workspace = true, features = ["bevy"] }
 ouranos_effects = { workspace = true, features = ["bevy"] }
 ouranos_health = { workspace = true, features = ["bevy"] }
 ouranos_interaction.workspace = true
