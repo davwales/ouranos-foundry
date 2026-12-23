@@ -59,6 +59,19 @@ public partial class Projectile3DTests
         return wall;
     }
 
+    /// <summary>
+    /// A body 20 wide on the default layer, with a hurtbox below its collision shape.
+    /// </summary>
+    private static Hurtbox3D AddHurtboxTo(CollisionObject3D body, float x, float width)
+    {
+        var hurtbox = new Hurtbox3D();
+        hurtbox.AddChild(CreateBox(width));
+        body.AddChild(CreateBox(20f));
+        body.AddChild(hurtbox);
+        body.Position = Vector3.Right * x;
+        return hurtbox;
+    }
+
     private static CollisionShape3D CreateBox(float width)
     {
         return new CollisionShape3D
@@ -373,6 +386,92 @@ public partial class Projectile3DTests
         hits.ShouldBeEmpty();
         projectile.IsFlying.ShouldBeFalse();
         projectile.GlobalPosition.ShouldBe(Vector3.Zero);
+
+        world.Free();
+    }
+
+    // ---- Bodies with a hurtbox ----
+
+    [TestCase]
+    public async Task PhysicsProcess_WhenABodyIsAsLargeAsItsHurtbox_HitsTheHurtboxFirst()
+    {
+        // Arrange
+        var projectile = CreateProjectile(speed: 60_000f);
+        var crate = AddHurtboxTo(new StaticBody3D(), x: 200f, width: 20f);
+        var world = await CreateWorld(projectile, crate);
+        var hits = RecordHits(projectile);
+        var blocked = 0;
+        projectile.Blocked += _ => blocked++;
+
+        // Act
+        projectile.Launch(Vector3.Zero, Vector3.Right);
+        projectile._PhysicsProcess(Frame);
+
+        // Assert
+        hits.ShouldBe([crate]);
+        blocked.ShouldBe(0);
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task PhysicsProcess_WhenABodyIsLeftAfterItsHurtboxWasHit_IsBlockedByIt()
+    {
+        // Arrange
+        var projectile = CreateProjectile(speed: 60_000f, pierce: 2);
+        var crate = AddHurtboxTo(new StaticBody3D(), x: 200f, width: 20f);
+        var world = await CreateWorld(projectile, crate);
+        var hits = RecordHits(projectile);
+        Node? blockedBy = null;
+        projectile.Blocked += collider => blockedBy = collider;
+
+        // Act
+        projectile.Launch(Vector3.Zero, Vector3.Right);
+        projectile._PhysicsProcess(Frame);
+
+        // Assert
+        hits.ShouldBe([crate]);
+        blockedBy.ShouldBe(crate.GetParent());
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task PhysicsProcess_WhenACharacterIsLargerThanItsHurtbox_ReachesTheHurtbox()
+    {
+        // Arrange
+        var projectile = CreateProjectile(speed: 60_000f);
+        var enemy = AddHurtboxTo(new CharacterBody3D(), x: 200f, width: 4f);
+        var world = await CreateWorld(projectile, enemy);
+        var hits = RecordHits(projectile);
+
+        // Act
+        projectile.Launch(Vector3.Zero, Vector3.Right);
+        projectile._PhysicsProcess(Frame);
+
+        // Assert
+        hits.ShouldBe([enemy]);
+
+        world.Free();
+    }
+
+    [TestCase]
+    public async Task PhysicsProcess_WhenACharactersHurtboxIsOutOfReach_IsBlockedByItsBody()
+    {
+        // Arrange
+        var projectile = CreateProjectile(speed: 60_000f);
+        var bystander = AddHurtboxTo(new CharacterBody3D(), x: 200f, width: 4f);
+        bystander.CollisionLayer = 2;
+        var world = await CreateWorld(projectile, bystander);
+        Node? blockedBy = null;
+        projectile.Blocked += collider => blockedBy = collider;
+
+        // Act
+        projectile.Launch(Vector3.Zero, Vector3.Right);
+        projectile._PhysicsProcess(Frame);
+
+        // Assert
+        blockedBy.ShouldBe(bystander.GetParent());
 
         world.Free();
     }
