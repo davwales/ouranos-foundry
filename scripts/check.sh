@@ -52,9 +52,9 @@ rules() {
         done
 
         # Another Bevy breaks every crate that uses it, so no version stands for two of them.
-        twice=$(awk -F'|' '/^\| [0-9]+\.[0-9]+ \|/ { print $3 }' "crates/$name/README.md" | sort | uniq -d)
+        twice=$(awk -F'|' '/^\| [0-9]+\.[0-9]+ \|/ { gsub(/ /, "", $3); print $3 }' "crates/$name/README.md" | sort | uniq -d)
         [[ -z $twice || $kind == pure ]] ||
-            fail "$name: version$twice stands for more than one Bevy in its README"
+            fail "$name: version $twice stands for more than one Bevy in its README"
 
         tree=(cargo tree --quiet --package "$name" --edges normal --prefix none)
         case $kind in
