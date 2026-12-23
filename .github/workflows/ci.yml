@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [quick, test, docs demos, outside]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # The outside game fetches this commit through git.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.stage }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hack
+      - run: Automation/check.sh ${{ matrix.stage }}
+
+  # The one check that branch protection asks for, whatever the stages above are called.
+  ci:
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.check.result }}" = success

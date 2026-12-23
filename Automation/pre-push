@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+while read -r _ _ remote_ref _; do
+    if [ "$remote_ref" = "refs/heads/main" ]; then
+        echo "main changes only through a pull request." >&2
+        exit 1
+    fi
+done
+
+exec "$(git rev-parse --show-toplevel)/Automation/check.sh" test

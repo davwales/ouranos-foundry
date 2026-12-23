@@ -1,0 +1,2 @@
+[alias]
+demo = "run --quiet --package demos --bin"

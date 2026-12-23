@@ -1,4 +1,4 @@
-<!-- Title: `<Area> | <Outcome>`. Labels: `enhancement` + area + priority. -->
+<!-- Title: `<Area> | <Outcome>`. Labels: `enhancement` + priority, and `demo` if the owner has to judge the result. -->
 
 ## Problem
 
@@ -10,4 +10,4 @@
 
 ## Done When
 
-- <Observable result>
+- <Something a test or a picture can show>

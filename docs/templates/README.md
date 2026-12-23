@@ -1,17 +1,18 @@
 # Templates
 
-Templates for every issue and pull request in this repository.
-
-| Template | Use for |
-|----------|---------|
-| [issues/feature.md](issues/feature.md) | New capability or behaviour change |
+| Template | For |
+|---|---|
+| [issues/feature.md](issues/feature.md) | A new crate, or something new in one |
 | [issues/bug.md](issues/bug.md) | Something broken |
-| [issues/tech-debt.md](issues/tech-debt.md) | Cleanup with no user-facing change |
+| [issues/tech-debt.md](issues/tech-debt.md) | Cleanup that games don't notice |
 | [pull-request.md](pull-request.md) | Every pull request |
 
-## Conventions
-
-- **Issue titles:** `<Area> | <Title>`, where Area is `Core`, a feature name (`Health`, `LootTables`, `Persistence`, `ProceduralGeneration`, …) or `Tooling`.
-- **Labels:** the area label (`core`, `feature:<name>`, `infra`) where one exists, the type (`bug`, `enhancement`, `refactor`) and a priority (`priority:P1`–`P3`).
-- **PR titles:** Conventional Commits, `<type>[!]: <summary>`. They become the release notes, so mark breaking API changes with `!`.
-- **Keep it short.** A few bullets per section; skip anything the diff or code already says.
+- **An issue should let an agent finish alone.** Say what done looks like in a way a test or a
+  picture can show.
+- **Issue titles:** `<Area> | <Title>`, where the area is a crate without its prefix (`Effects`) or
+  `Tooling`.
+- **Labels:** `bug`, `enhancement` or `refactor`, a priority (`priority:P1` to `P3`), and `demo` if
+  the owner has to see, hear or feel the result.
+- **Pull request titles:** Conventional Commits, `<type>[!]: <summary>`. `!` means a game has to
+  change its code.
+- **Keep it short.** A few bullets per section, and nothing the diff already says.

@@ -1,4 +1,4 @@
-<!-- Title: `<Area> | <Area of code>`. Labels: `refactor` + area + priority. -->
+<!-- Title: `<Area> | <Area of code>`. Labels: `refactor` + priority. -->
 
 ## Problem
 

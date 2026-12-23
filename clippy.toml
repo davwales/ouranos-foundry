@@ -1,0 +1,9 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "its order changes between runs, so saves and events would too: use BTreeMap or Vec" },
+    { path = "std::collections::HashSet", reason = "its order changes between runs, so saves and events would too: use BTreeSet or Vec" },
+]
