@@ -26,6 +26,7 @@ ouranos_health = { workspace = true, features = ["bevy"] }
 ouranos_interaction.workspace = true
 ouranos_stats = { workspace = true, features = ["bevy"] }
 ouranos_quests = { workspace = true, features = ["bevy"] }
+ouranos_reputation = { workspace = true, features = ["bevy"] }
 
 # The workspace's lints are for libraries. A demo may panic, and needs no docs.
 [lints.rust]
