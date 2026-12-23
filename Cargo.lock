@@ -2054,6 +2054,7 @@ version = "0.0.0"
 dependencies = [
  "bevy",
  "ouranos_effects",
+ "ouranos_health",
  "ouranos_interaction",
  "ouranos_quests",
  "ouranos_stats",
@@ -3611,6 +3612,17 @@ dependencies = [
  "bevy_reflect",
  "bevy_time",
  "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ouranos_health"
+version = "0.0.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
  "serde",
  "serde_json",
 ]

@@ -22,6 +22,7 @@ bevy = { workspace = true, features = [
     "debug",
 ] }
 ouranos_effects = { workspace = true, features = ["bevy"] }
+ouranos_health = { workspace = true, features = ["bevy"] }
 ouranos_interaction.workspace = true
 ouranos_stats = { workspace = true, features = ["bevy"] }
 ouranos_quests = { workspace = true, features = ["bevy"] }
