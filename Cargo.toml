@@ -15,6 +15,7 @@ publish = false
 # Every shared version lives here. A crate adds only the features it needs.
 [workspace.dependencies]
 ouranos_abilities = { path = "crates/ouranos_abilities" }
+ouranos_combat = { path = "crates/ouranos_combat" }
 ouranos_effects = { path = "crates/ouranos_effects" }
 ouranos_health = { path = "crates/ouranos_health" }
 ouranos_interaction = { path = "crates/ouranos_interaction" }
@@ -37,6 +38,8 @@ bevy_reflect = { version = "0.20.1", default-features = false, features = ["std"
 bevy_time = { version = "0.20.1", default-features = false, features = ["std", "bevy_reflect"] }
 bevy_transform = { version = "0.20.1", default-features = false, features = ["std", "bevy-support", "bevy_reflect"] }
 
+avian2d = { version = "0.8.0", default-features = false, features = ["2d", "parry-f32"] }
+avian3d = { version = "0.8.0", default-features = false, features = ["3d", "parry-f32"] }
 log = { version = "0.4", default-features = false }
 rand_core = { version = "0.10.1", default-features = false }
 serde = { version = "1.0.230", default-features = false, features = ["std", "derive"] }

@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+avian2d.workspace = true
 bevy = { workspace = true, features = [
     "2d_bevy_render",
     "3d_bevy_render",
@@ -22,6 +23,7 @@ bevy = { workspace = true, features = [
     "debug",
 ] }
 ouranos_abilities = { workspace = true, features = ["bevy"] }
+ouranos_combat = { workspace = true, features = ["avian2d"] }
 ouranos_effects = { workspace = true, features = ["bevy"] }
 ouranos_health = { workspace = true, features = ["bevy"] }
 ouranos_interaction.workspace = true
