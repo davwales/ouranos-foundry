@@ -2286,6 +2286,7 @@ dependencies = [
  "avian2d",
  "bevy",
  "ouranos_abilities",
+ "ouranos_camera",
  "ouranos_combat",
  "ouranos_effects",
  "ouranos_health",
@@ -3960,6 +3961,20 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ouranos_camera"
+version = "0.0.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_reflect",
+ "bevy_time",
+ "bevy_transform",
+ "ouranos_rng",
 ]
 
 [[package]]

@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 ouranos_abilities = { path = "crates/ouranos_abilities" }
 ouranos_combat = { path = "crates/ouranos_combat" }
+ouranos_camera = { path = "crates/ouranos_camera" }
 ouranos_effects = { path = "crates/ouranos_effects" }
 ouranos_health = { path = "crates/ouranos_health" }
 ouranos_interaction = { path = "crates/ouranos_interaction" }
