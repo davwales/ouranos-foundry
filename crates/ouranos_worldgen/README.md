@@ -242,7 +242,8 @@ use ouranos_worldgen::ChunkPos;
 #[derive(Component)]
 struct Tiles(Vec<char>);
 
-/// Which tiles of which chunk, by `ChunkGrid::index_of`. Save this with the game.
+/// Which tiles of which chunk, by `ChunkGrid::index_of`. Save this with the game, as a list of
+/// pairs: a `ChunkPos` can't be a key in JSON.
 #[derive(Resource, Default)]
 struct Dug(BTreeMap<ChunkPos, BTreeSet<usize>>);
 

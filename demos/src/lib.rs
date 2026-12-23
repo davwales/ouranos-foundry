@@ -56,7 +56,8 @@ struct LogText;
 struct ReadoutText;
 
 fn spawn_overlay(mut commands: Commands, title: &str, help: &str) {
-    let at = |left, right, top, bottom| {
+    // Dark, or the text can't be read where the scene is bright or moves behind it.
+    let panel = |left, right, top, bottom| {
         (
             Node {
                 position_type: PositionType::Absolute,
@@ -64,54 +65,79 @@ fn spawn_overlay(mut commands: Commands, title: &str, help: &str) {
                 right,
                 top,
                 bottom,
+                padding: UiRect::all(px(12)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
                 ..default()
             },
-            // Or it can't be read where the scene moves behind it.
-            BackgroundColor(palette::BACKGROUND.with_alpha(0.8)),
+            BackgroundColor(palette::BACKGROUND.with_alpha(0.85)),
         )
     };
-    let edge = px(24);
+    let edge = px(12);
 
     commands.spawn((
-        Text::new(title),
-        TextFont::from_font_size(28.0),
-        TextColor(palette::TEXT),
-        at(edge, auto(), px(20), auto()),
+        panel(edge, auto(), edge, auto()),
+        children![
+            (
+                Text::new(title),
+                TextFont::from_font_size(28.0),
+                TextColor(palette::TEXT),
+            ),
+            (
+                Text::new(help),
+                TextFont::from_font_size(16.0),
+                TextColor(palette::MUTED),
+            ),
+        ],
     ));
     commands.spawn((
-        Text::new(help),
-        TextFont::from_font_size(16.0),
-        TextColor(palette::MUTED),
-        at(edge, auto(), px(62), auto()),
+        panel(edge, auto(), auto(), edge),
+        Visibility::Hidden,
+        children![(
+            ReadoutText,
+            Text::default(),
+            TextFont::from_font_size(18.0),
+            TextColor(palette::TEXT),
+        )],
     ));
     commands.spawn((
-        ReadoutText,
-        Text::default(),
-        TextFont::from_font_size(18.0),
-        TextColor(palette::TEXT),
-        at(edge, auto(), auto(), edge),
-    ));
-    commands.spawn((
-        LogText,
-        Text::default(),
-        TextFont::from_font_size(16.0),
-        TextColor(palette::MUTED),
-        TextLayout::justify(Justify::Right),
-        at(auto(), edge, auto(), edge),
+        panel(auto(), edge, auto(), edge),
+        Visibility::Hidden,
+        children![(
+            LogText,
+            Text::default(),
+            TextFont::from_font_size(16.0),
+            TextColor(palette::MUTED),
+            TextLayout::justify(Justify::Right),
+        )],
     ));
 }
 
 fn show_overlay(
     log: Res<Log>,
     readout: Res<Readout>,
-    mut log_text: Single<&mut Text, (With<LogText>, Without<ReadoutText>)>,
-    mut readout_text: Single<&mut Text, With<ReadoutText>>,
+    mut log_text: Single<(&mut Text, &ChildOf), (With<LogText>, Without<ReadoutText>)>,
+    mut readout_text: Single<(&mut Text, &ChildOf), With<ReadoutText>>,
+    mut panels: Query<&mut Visibility>,
 ) {
+    let mut show = |(text, panel): (&mut Text, &ChildOf), new: String| {
+        if let Ok(mut visibility) = panels.get_mut(panel.parent()) {
+            *visibility = if new.is_empty() {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            };
+        }
+        text.0 = new;
+    };
     if log.is_changed() {
-        log_text.0 = log.0.iter().cloned().collect::<Vec<_>>().join("\n");
+        let (text, panel) = &mut *log_text;
+        let lines: Vec<_> = log.0.iter().cloned().collect();
+        show((&mut **text, *panel), lines.join("\n"));
     }
     if readout.is_changed() {
-        readout_text.0.clone_from(&readout.0);
+        let (text, panel) = &mut *readout_text;
+        show((&mut **text, *panel), readout.0.clone());
     }
 }
 

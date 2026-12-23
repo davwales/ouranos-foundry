@@ -31,8 +31,10 @@ ouranos_health = { git = "https://github.com/davwales/ouranos-foundry", branch =
 
 - **Follow the branch of your Bevy version.** `Cargo.lock` keeps you on one commit until you run
   `cargo update`. All Foundry crates move together.
-- **`bevy`** adds the components and the plugin. Without it a crate is plain Rust.
-- **`serde`** makes its state saveable.
+- **`bevy`** adds the components and the plugin. Without it a crate is plain Rust. Five have no such
+  feature: `rng` and `loot` don't need it, `camera` and `interaction` are nothing without Bevy, and
+  `combat` has `avian2d` and `avian3d` instead.
+- **`serde`** makes the state of a crate saveable, if it has any.
 
 | Bevy | Branch |
 |---|---|
@@ -52,7 +54,8 @@ Automation/setup.sh   # once
 cargo demo effects
 ```
 
-There is one per feature in [`demos/src/bin/`](demos/src/bin). `arena` uses several together.
+There is one per feature in [`demos/src/bin/`](demos/src/bin). [`arena`](demos/src/bin/arena.rs)
+is a small game out of eight crates, and shows how a game connects them.
 
 ## Godot
 

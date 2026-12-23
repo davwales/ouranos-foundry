@@ -620,7 +620,7 @@ fn chase(
 fn draw(
     mut gizmos: Gizmos,
     characters: Query<(&Transform, &Health, &Effects, Has<Player>)>,
-    mut sword: Single<(&Hitbox, &mut Visibility)>,
+    mut sword: Single<(&Hitbox, &mut Visibility), With<Sword>>,
 ) {
     let (hitbox, visibility) = &mut *sword;
     **visibility = if hitbox.is_active() {

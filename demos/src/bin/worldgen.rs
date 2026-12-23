@@ -160,23 +160,6 @@ fn setup(
             Transform::from_xyz(0.0, 0.0, 0.1),
         )],
     ));
-
-    // The ground is as bright as the text on it.
-    for (top, bottom, height) in [(px(0), auto(), 200), (auto(), px(0), 92)] {
-        commands.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0),
-                top,
-                bottom,
-                width: px(500),
-                height: px(height),
-                ..default()
-            },
-            BackgroundColor(palette::BACKGROUND.with_alpha(0.85)),
-            GlobalZIndex(-1),
-        ));
-    }
 }
 
 /// All it takes to start a world, or to replace one.

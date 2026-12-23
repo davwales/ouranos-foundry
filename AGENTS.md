@@ -80,7 +80,8 @@ kind, and add its row to `README.md` and its demo to `demos/src/bin/`.
 5. **The order within one step is in the README and tested.**
 6. **Time and randomness are passed in:** `advance(dt)` in `f64` seconds, and `&mut impl Rng`,
    drawn from with `ouranos_rng::Draw`. The plugin runs in `FixedUpdate` unless the game names
-   another schedule, or none.
+   another schedule, or none. What isn't part of the game's time runs once a frame: the camera, the
+   loading of chunks.
 7. **`Changed<T>` means something happened,** not that a clock moved. Bypass it for a countdown.
 8. **Plain state never holds an `Entity`.** Who caused something is a type the game chooses.
 9. **Saving is `serde`, behind a feature.** Save ids, never definitions, and a list of pairs, never
