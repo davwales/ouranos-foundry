@@ -52,6 +52,8 @@ scripts/setup.sh      # once
 cargo demo effects
 ```
 
+The first one builds all of Bevy, which takes a few minutes. After that they start in seconds.
+
 There is one per feature in [`demos/src/bin/`](demos/src/bin). [`arena`](demos/src/bin/arena.rs)
 is a small game out of nine crates, and shows how a game connects them.
 
