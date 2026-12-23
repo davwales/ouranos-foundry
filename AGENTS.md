@@ -96,5 +96,6 @@ kind, and add its row to `README.md` and its demo to `demos/src/bin/`.
 - Files in `tests/`, through the public API: `<feature>.rs` for the rules, `plugin.rs` for Bevy,
   `save.rs` for `serde`. Each says in its first line what it covers.
 - A test is named after the rule it proves: `a_hold_uses_it_once_when_it_is_complete`.
-- **See it fail.** Break the code and check that a test notices. A test of "runs after the set"
-  must add its own system before the plugin, or it passes by luck.
+- **See it fail.** Break the code and check that a test notices.
+- **Don't pass by luck.** Turn on `ambiguity_detection` for the plugin's schedule, add a system that
+  runs "after the set" before the plugin, and try spawned entities in both orders.

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use ouranos_effects::{
@@ -53,6 +54,13 @@ fn app_with(plugin: EffectsPlugin<Effect>, first: impl FnOnce(&mut App)) -> (App
                     .extend(messages.read().map(|m| (m.entity, m.report.kind)));
             },
         );
+    // An order that only happens to be right today is an error.
+    app.edit_schedule(FixedUpdate, |schedule| {
+        schedule.set_build_settings(ScheduleBuildSettings {
+            ambiguity_detection: LogLevel::Error,
+            ..Default::default()
+        });
+    });
     let entity = app.world_mut().spawn(Effects::default()).id();
     app.update();
     (app, entity)

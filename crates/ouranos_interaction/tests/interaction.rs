@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::prelude::*;
@@ -46,6 +47,13 @@ impl World {
                     .extend(messages.read().map(|m| (m.interactable, m.kind)));
             },
         );
+        // An order that only happens to be right today is an error.
+        app.edit_schedule(PreUpdate, |schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                ambiguity_detection: LogLevel::Error,
+                ..Default::default()
+            });
+        });
         let player = app.world_mut().spawn(interactor).id();
         Self { app, player }
     }
@@ -117,12 +125,14 @@ fn priority(priority: i32) -> Interactable {
 
 #[test]
 fn the_nearest_in_reach_is_focused() {
-    let mut world = World::new();
-    world.thing(8.0, priority(0));
-    let near = world.thing(-5.0, priority(0));
-    world.thing(11.0, priority(0));
-    world.settle();
-    assert_eq!(world.player().focused(), Some(near));
+    // In both orders, or the one that happens to come first could win.
+    for places in [[8.0, -5.0, 11.0], [-5.0, 11.0, 8.0]] {
+        let mut world = World::new();
+        let things = places.map(|x| (x, world.thing(x, priority(0))));
+        world.settle();
+        let (_, near) = things.into_iter().find(|(x, _)| *x == -5.0).unwrap();
+        assert_eq!(world.player().focused(), Some(near));
+    }
 }
 
 #[test]
@@ -279,6 +289,26 @@ fn a_hold_uses_it_once_when_it_is_complete() {
     world.step(10);
     assert_eq!(world.player().hold_progress(), None);
     assert_eq!(world.seen(), [(chest, Used)]);
+}
+
+#[test]
+fn a_hold_that_would_complete_as_its_focus_is_lost_is_abandoned() {
+    let mut world = World::new();
+    let chest = world.thing(1.0, hold(0.15));
+    world.settle();
+    world.press();
+    world.step(1);
+    world.change(chest, |chest| chest.enabled = false);
+    world.step(1);
+    assert_eq!(
+        world.seen(),
+        [
+            (chest, Focused),
+            (chest, HoldStarted),
+            (chest, HoldAbandoned),
+            (chest, Unfocused),
+        ]
+    );
 }
 
 #[test]
