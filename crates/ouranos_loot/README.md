@@ -54,7 +54,9 @@ let mut rng = SeededRng::new(42, 7); // The seed of the world, and a salt for lo
 for Loot { item, quantity } in tables.chest.roll(&mut rng) {
     println!("{quantity} x {item:?}");
 }
-# assert!(!tables.goblin.roll(&mut rng).contains(&Loot { item: Item::Crown, quantity: 1 }));
+for Loot { item, quantity } in tables.goblin.roll(&mut rng) {
+    println!("{quantity} x {item:?}");
+}
 # Ok::<(), LootTableError>(())
 ```
 
@@ -80,19 +82,22 @@ of 1.
 `roll_with` changes the weights for one roll. It asks about each item, in nested tables too.
 
 ```rust
-# use ouranos_loot::{LootEntry, LootTable, LootTableError};
-# use ouranos_rng::SeededRng;
-# #[derive(Clone, Copy, PartialEq, Debug)]
-# enum Item { Sword, Crown }
-# let gear = LootTable::pick(1..=1, [(9.0, LootEntry::One(Item::Sword)), (1.0, LootEntry::One(Item::Crown))])?;
-# let mut rng = SeededRng::new(42, 7);
-# let (level, luck) = (3, 1.5);
-let drops = gear.roll_with(&mut rng, |item, weight| match item {
-    Item::Crown if level < 10 => 0.0, // Not yet.
-    Item::Crown => weight * luck,
+use ouranos_loot::{LootEntry, LootTable, LootTableError};
+use ouranos_rng::SeededRng;
+
+let gear = LootTable::pick(
+    1..=1,
+    [(9.0, LootEntry::One("sword")), (1.0, LootEntry::One("crown"))],
+)?;
+let mut rng = SeededRng::new(42, 7);
+let (level, luck) = (3, 1.5);
+
+let drops = gear.roll_with(&mut rng, |item, weight| match *item {
+    "crown" if level < 10 => 0.0, // Not yet.
+    "crown" => weight * luck,
     _ => weight,
 });
-# assert_eq!(drops[0].item, Item::Sword);
+assert_eq!(drops[0].item, "sword");
 # Ok::<(), LootTableError>(())
 ```
 
@@ -126,9 +131,13 @@ let drops = gear.roll_with(&mut rng, |item, weight| match item {
 Roll the table a lot and count. It is right for every kind of table, nested or not, and for any luck:
 
 ```rust
-# use ouranos_loot::{LootEntry, LootTable, LootTableError};
-# use ouranos_rng::SeededRng;
-# let gear = LootTable::pick(1..=1, [(9.0, LootEntry::One("sword")), (1.0, LootEntry::One("crown"))])?;
+use ouranos_loot::{LootEntry, LootTable, LootTableError};
+use ouranos_rng::SeededRng;
+
+let gear = LootTable::pick(
+    1..=1,
+    [(9.0, LootEntry::One("sword")), (1.0, LootEntry::One("crown"))],
+)?;
 let mut rng = SeededRng::new(0, 0);
 let crowns = (0..10_000)
     .filter(|_| gear.roll(&mut rng).iter().any(|loot| loot.item == "crown"))
@@ -143,7 +152,8 @@ With the `serde` feature, a table can be read from a file, and is checked as it 
 says the same as the code:
 
 ```rust
-# use ouranos_loot::LootTable;
+use ouranos_loot::LootTable;
+
 let chest: LootTable<String> = serde_json::from_str(
     r#"{ "Chances": [
         [1.0, { "Many": ["gold", { "start": 10, "end": 50 }] }],

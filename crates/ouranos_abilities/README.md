@@ -103,23 +103,46 @@ first when it goes down and the second when it comes up, whatever it stands for.
 A drained hold needs one system of the game, because the plugin can't pay:
 
 ```rust
-# use bevy_app::prelude::*;
-# use bevy_ecs::prelude::*;
-# use ouranos_abilities::{AbilitiesSystems, AbilityDef, HoldCost, HoldDef};
-# type AbilitiesMut<'w, 's> = ouranos_abilities::AbilitiesMut<'w, 's, u8>;
-# #[derive(Component)]
-# struct Mana(f32);
-# impl Mana { fn pay(&mut self, _: f32) -> bool { true } }
-let bow = AbilityDef::new().cost(30.0).hold(HoldDef::up_to(1.5).at_least(0.2));
-let beam = AbilityDef::new().cost(20.0).hold(HoldDef::endless().paid(HoldCost::Drained));
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use ouranos_abilities::{
+    AbilitiesMut, AbilitiesPlugin, AbilitiesSystems, AbilityDef, AbilityDefs, HoldCost, HoldDef,
+};
 
-fn pay_for_beams(mut abilities: AbilitiesMut, mut casters: Query<(Entity, &mut Mana)>) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Spell {
+    Bow,
+    Beam,
+}
+
+#[derive(Component)]
+struct Mana(f32);
+
+fn pay_for_beams(mut abilities: AbilitiesMut<Spell>, mut casters: Query<(Entity, &mut Mana)>) {
     for (caster, mut mana) in &mut casters {
-        abilities.pay_holds(caster, |_, cost| mana.pay(cost));
+        abilities.pay_holds(caster, |_, cost| {
+            let can_pay = mana.0 >= cost;
+            if can_pay {
+                mana.0 -= cost;
+            }
+            can_pay
+        });
     }
 }
 
-App::new().add_systems(FixedUpdate, pay_for_beams.after(AbilitiesSystems));
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bow = HoldDef::up_to(1.5).at_least(0.2);
+    let beam = HoldDef::endless().paid(HoldCost::Drained);
+    let defs = AbilityDefs::new([
+        (Spell::Bow, AbilityDef::new().cost(30.0).hold(bow)),
+        (Spell::Beam, AbilityDef::new().cost(20.0).hold(beam)),
+    ])?;
+
+    App::new()
+        .add_plugins(AbilitiesPlugin::<Spell>::new(defs))
+        .add_systems(FixedUpdate, pay_for_beams.after(AbilitiesSystems));
+    Ok(())
+}
 ```
 
 - **When the pool runs dry,** `pay_holds` lets the ability go in that same step. The time that

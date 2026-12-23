@@ -1,43 +1,68 @@
-//! A game outside the workspace, see outside-game.sh.
-
-use std::time::Duration;
+//! A game outside the workspace, see outside-game.sh. A goblin dies and drops a sword.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_time::{TimePlugin, TimeUpdateStrategy};
-use ouranos_effects::{EffectDef, EffectDefs, EffectsPlugin};
+use ouranos_health::{Health, HealthMessage, HealthMut, HealthPlugin, HealthReport};
+use ouranos_loot::{Loot, LootEntry, LootTable, LootTableError};
+use ouranos_rng::SeededRng;
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Effect {
-    Burning,
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Item {
+    Sword,
 }
 
-type Effects = ouranos_effects::Effects<Effect>;
-type EffectsMut<'w, 's> = ouranos_effects::EffectsMut<'w, 's, Effect>;
+#[derive(Resource)]
+struct Goblins {
+    drops: LootTable<Item>,
+    rng: SeededRng,
+}
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let defs = EffectDefs::new([(Effect::Burning, EffectDef::timed(1.0))])?;
-    let mut app = App::new();
-    app.add_plugins((TimePlugin, EffectsPlugin::<Effect>::new(defs)))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            100,
-        )))
-        .add_systems(Startup, |mut commands: Commands| {
-            commands.spawn(Effects::default());
-        })
-        .add_systems(
-            PostStartup,
-            |mut effects: EffectsMut, player: Single<Entity, With<Effects>>| {
-                assert!(effects.apply(*player, Effect::Burning));
-            },
-        );
+#[derive(Resource, Default)]
+struct OnTheGround(Vec<Loot<Item>>);
 
-    let mut effects = app.world_mut().query::<&Effects>();
-    app.update();
-    assert!(effects.single(app.world())?.has(&Effect::Burning));
-    for _ in 0..12 {
-        app.update();
+fn strike(mut health: HealthMut, targets: Query<Entity, With<Health>>) {
+    for target in &targets {
+        health.damage(target, 20.0);
     }
-    assert!(effects.single(app.world())?.is_empty());
+}
+
+fn drop_loot(
+    mut messages: MessageReader<HealthMessage>,
+    mut goblins: ResMut<Goblins>,
+    mut ground: ResMut<OnTheGround>,
+) {
+    let Goblins { drops, rng } = &mut *goblins;
+    for message in messages.read() {
+        if message.report == HealthReport::Died {
+            ground.0.extend(drops.roll(rng));
+        }
+    }
+}
+
+fn main() -> Result<(), LootTableError> {
+    let drops = LootTable::pick(1..=1, [(1.0, LootEntry::One(Item::Sword))])?;
+    let mut app = App::new();
+    app.add_plugins(HealthPlugin::new())
+        .insert_resource(Goblins {
+            drops,
+            rng: SeededRng::new(1, 2),
+        })
+        .init_resource::<OnTheGround>()
+        .add_systems(Update, (strike, drop_loot).chain());
+    let goblin = app.world_mut().spawn(Health::new(30.0)).id();
+
+    app.update();
+    assert_eq!(
+        app.world().get::<Health>(goblin).map(Health::current),
+        Some(10.0)
+    );
+    assert!(app.world().resource::<OnTheGround>().0.is_empty());
+
+    app.update();
+    let sword = Loot {
+        item: Item::Sword,
+        quantity: 1,
+    };
+    assert_eq!(app.world().resource::<OnTheGround>().0, [sword]);
     Ok(())
 }

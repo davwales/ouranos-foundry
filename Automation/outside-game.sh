@@ -21,10 +21,11 @@ edition = "2024"
 [dependencies]
 bevy_app = { version = "0.20.1", default-features = false }
 bevy_ecs = { version = "0.20.1", default-features = false }
-bevy_time = { version = "0.20.1", default-features = false }
-ouranos_effects = { git = "file://$repository", rev = "$commit", features = ["bevy", "serde"] }
+ouranos_health = { git = "file://$repository", rev = "$commit", features = ["bevy", "serde"] }
+ouranos_loot = { git = "file://$repository", rev = "$commit", features = ["serde"] }
+ouranos_rng = { git = "file://$repository", rev = "$commit" }
 TOML
-expected="ouranos_effects"
+expected="ouranos_health ouranos_loot ouranos_rng"
 
 cd "$game"
 export CARGO_TARGET_DIR=$repository/target/outside
