@@ -1,5 +1,9 @@
 # Contributing
 
+**Foundry is a personal project, and pull requests from others aren't reviewed.** You are welcome to
+use the crates, and to fork them and maintain your own version. What follows is how changes are made
+here.
+
 [How a crate is built](docs/crates.md) has the patterns that all crates share, and the
 [decision records](docs/adr/README.md) say why.
 

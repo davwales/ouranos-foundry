@@ -7,7 +7,7 @@ default-members = ["crates/*"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.97.1"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/davwales/ouranos-foundry"
 keywords = ["bevy", "gamedev"]
 categories = ["game-development"]

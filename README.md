@@ -69,5 +69,10 @@ under that tag, and the `addon` branch still installs it.
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to make a change, and
-[`docs/crates.md`](docs/crates.md) for how a crate is built.
+This is a personal project. Use the crates if they help you, and fork them if you need something else,
+but pull requests from others aren't reviewed. [`CONTRIBUTING.md`](CONTRIBUTING.md) says how changes
+are made here, and [`docs/crates.md`](docs/crates.md) how a crate is built.
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
