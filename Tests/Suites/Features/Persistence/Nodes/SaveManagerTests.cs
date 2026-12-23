@@ -561,6 +561,77 @@ public class SaveManagerTests
     }
 
     [TestCase]
+    public void ForgetNode_WithSaveablesInAndUnderIt_DropsTheirEntriesOnly()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateManager();
+        var enemy = AddSaveable(root, "Enemy");
+        AddSaveable(enemy, "Stats", "enemy_stats");
+        AddScriptSaveable(AddHealth(enemy));
+        var player = AddSaveable(root, "Player");
+        manager.Capture();
+
+        // Act
+        var forgotten = manager.ForgetNode(enemy);
+
+        // Assert
+        forgotten.ShouldBeTrue();
+        manager.Forget(enemy.GetPath()).ShouldBeFalse();
+        manager.Forget("enemy_stats").ShouldBeFalse();
+        manager.Forget(enemy.GetNode("Health").GetPath()).ShouldBeFalse();
+        manager.Forget("chest").ShouldBeFalse();
+        manager.Forget(player.GetPath()).ShouldBeTrue();
+        manager.ForgetNode(enemy).ShouldBeFalse();
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void RestoreOnEnter_WhenAForgottenNodeIsReplaced_LeavesTheNextOneAlone()
+    {
+        // Arrange
+        var (root, manager, directory) = CreateRestoringManager();
+        var health = AddHealth(root);
+        health.SetHealth(10f);
+        manager.Save(Slot).ShouldBeTrue();
+
+        // Act
+        manager.ForgetNode(health);
+        health.Free();
+        var next = AddHealth(root);
+
+        // Assert
+        next.CurrentHealth.ShouldBe(next.MaxHealth);
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
+    public void Load_WhenASpawnerRespawnsByName_RestoresEachSpawnedNode()
+    {
+        // Arrange: loading while the enemies are there, hurt further since the save.
+        var (root, manager, directory) = CreateRestoringManager();
+        var spawner = new Spawner(root);
+        manager.Register(spawner);
+        var first = spawner.Spawn("Enemy0");
+        first.SetHealth(10f);
+        spawner.Spawn("Enemy1").SetHealth(60f);
+        manager.Save(Slot).ShouldBeTrue();
+        first.SetHealth(5f);
+
+        // Act
+        manager.Load(Slot).ShouldBeTrue();
+
+        // Assert
+        var restored = root.GetNode<HealthComponent>("Enemy0/Health");
+        restored.ShouldNotBe(first);
+        restored.CurrentHealth.ShouldBe(10f);
+        root.GetNode<HealthComponent>("Enemy1/Health").CurrentHealth.ShouldBe(60f);
+
+        Cleanup(root, directory);
+    }
+
+    [TestCase]
     public void Find_WithAManagerInTheTree_ReturnsIt()
     {
         // Arrange
@@ -958,6 +1029,43 @@ public class SaveManagerTests
     }
 
     // Saves the array it plays with and keeps the one it is given, as a script easily does.
+    // The README's recipe for spawned nodes.
+    private sealed class Spawner(Node root) : ISaveable
+    {
+        private readonly List<string> _names = [];
+
+        public string SaveKey => "spawner";
+
+        public HealthComponent Spawn(string name)
+        {
+            _names.Add(name);
+            var enemy = new Node { Name = name };
+            root.AddChild(enemy);
+            return AddHealth(enemy);
+        }
+
+        public Godot.Collections.Dictionary<string, Variant> Save()
+        {
+            return new() { ["names"] = _names.ToArray() };
+        }
+
+        public void Load(Godot.Collections.Dictionary<string, Variant> data)
+        {
+            foreach (var name in _names)
+            {
+                var enemy = root.GetNode(name);
+                root.RemoveChild(enemy);
+                enemy.QueueFree();
+            }
+
+            _names.Clear();
+            foreach (var name in data["names"].AsStringArray())
+            {
+                Spawn(name);
+            }
+        }
+    }
+
     private sealed class LiveInventory : ISaveable
     {
         public Godot.Collections.Array Items { get; set; } = [];
