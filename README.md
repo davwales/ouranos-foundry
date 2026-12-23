@@ -55,7 +55,7 @@ cargo demo effects
 ```
 
 There is one per feature in [`demos/src/bin/`](demos/src/bin). [`arena`](demos/src/bin/arena.rs)
-is a small game out of eight crates, and shows how a game connects them.
+is a small game out of nine crates, and shows how a game connects them.
 
 ## Godot
 
