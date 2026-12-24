@@ -4,7 +4,9 @@
 mod health;
 #[cfg(feature = "bevy")]
 mod plugin;
+mod regeneration;
 
 pub use health::{Health, HealthReport};
 #[cfg(feature = "bevy")]
 pub use plugin::{HealthMessage, HealthMut, HealthMutBy, HealthPlugin};
+pub use regeneration::Regeneration;
