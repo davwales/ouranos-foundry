@@ -28,6 +28,12 @@ scripts/shoot.sh effects 120     # picture of its 120th frame, without opening a
 4. Run `check.sh`, and never bypass a hook with `--no-verify`. Then run the demo and look at it.
 5. Open a pull request from the [template](docs/templates/pull-request.md). Its title is a
    Conventional Commit, with `!` when a game has to change its code.
+6. Claude reviews it once, when it is opened. Fix what it is right about, and answer the rest. When
+   `ci` is green, squash it into `main`.
+
+A red `review` doesn't block a merge. If it can't sign in, its token has run out, which happens once
+a year: make a new one with `claude setup-token`, and save it with
+`gh secret set CLAUDE_CODE_OAUTH_TOKEN`.
 
 ## What Belongs Here
 
