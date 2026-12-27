@@ -21,6 +21,7 @@ ouranos_combat = { path = "crates/ouranos_combat" }
 ouranos_effects = { path = "crates/ouranos_effects" }
 ouranos_health = { path = "crates/ouranos_health" }
 ouranos_interaction = { path = "crates/ouranos_interaction" }
+ouranos_inventory = { path = "crates/ouranos_inventory" }
 ouranos_loot = { path = "crates/ouranos_loot" }
 ouranos_quests = { path = "crates/ouranos_quests" }
 ouranos_reputation = { path = "crates/ouranos_reputation" }

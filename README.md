@@ -12,6 +12,7 @@ Game features as separate Rust crates for [Bevy](https://bevy.org). Take only wh
 | [`ouranos_effects`](crates/ouranos_effects) | Timed effects that stack, tick and wear off | 0.1 |
 | [`ouranos_health`](crates/ouranos_health) | Damage, healing, death and revival | 0.1 |
 | [`ouranos_interaction`](crates/ouranos_interaction) | What the player can use, and which one they mean | 0.1 |
+| [`ouranos_inventory`](crates/ouranos_inventory) | Slots that hold stacks of items | 0.1 |
 | [`ouranos_loot`](crates/ouranos_loot) | Weighted, nested loot tables | 0.1 |
 | [`ouranos_quests`](crates/ouranos_quests) | Quests, objectives and achievements | 0.1 |
 | [`ouranos_reputation`](crates/ouranos_reputation) | Standing with factions, and how it spreads | 0.1 |
