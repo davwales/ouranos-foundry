@@ -459,11 +459,25 @@ fn a_rule_can_be_about_the_inventory_as_a_whole() {
     assert_eq!(bag.split(&defs(), 0, 3), Some(1));
     assert!(bag.sort(&defs()));
     assert_eq!(shown(&bag), [("potion", 7), ("sword", 1), ("", 0), ("", 0)]);
+}
 
-    bag.set_rule(Accepts::UpToWeight(6));
-    assert_eq!(bag.count(&"potion"), 7);
+#[test]
+fn an_inventory_over_its_limit_keeps_everything_and_things_only_come_out() {
+    let mut bag = Inventory::new(3).with_rule(Accepts::UpToWeight(12));
+    assert_eq!(bag.add(&defs(), "sword", 1), 0);
+    assert_eq!(bag.add(&defs(), "potion", 7), 0);
+    let before = bag.clone();
+
+    bag.set_rule(Accepts::UpToWeight(5));
+    assert_eq!(bag.rule(), &Accepts::UpToWeight(5));
     assert_eq!(bag.add(&defs(), "potion", 1), 1);
-    assert_eq!(bag.rule(), &Accepts::UpToWeight(6));
+    assert_eq!(bag.move_to(&defs(), 1, 2, 7), 0);
+    assert!(!bag.swap(&defs(), 0, 1));
+    assert!(!bag.sort(&defs()));
+    assert_eq!(bag.slots(), before.slots());
+
+    assert_eq!(bag.take(1, 7).unwrap().count, 7);
+    assert_eq!(bag.move_to(&defs(), 0, 2, 1), 1);
 }
 
 #[test]

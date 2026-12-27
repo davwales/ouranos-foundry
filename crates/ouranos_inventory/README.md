@@ -160,7 +160,8 @@ assert_eq!(bag.add(&defs, Item::Ore, 10), 4);
 - **What is worn is best an entity of its own,** such as a child of the player. As slots in the bag,
   `add` would fill them and `sort` would mix them up.
 - **A limit that follows a stat:** call `set_rule` on the component when the stat has changed. What
-  is too heavy by then stays, and nothing more goes in.
+  is too heavy by then stays. Until the bag is lighter, things only come out: the rule also refuses to
+  let them change slots.
 
 ## Semantics
 
