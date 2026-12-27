@@ -2289,6 +2289,7 @@ dependencies = [
  "ouranos_camera",
  "ouranos_combat",
  "ouranos_effects",
+ "ouranos_grid",
  "ouranos_health",
  "ouranos_interaction",
  "ouranos_inventory",
@@ -4003,6 +4004,21 @@ dependencies = [
  "bevy_reflect",
  "bevy_time",
  "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ouranos_grid"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "bevy_time",
+ "bevy_transform",
+ "glam",
+ "ouranos_rng",
  "serde",
  "serde_json",
 ]

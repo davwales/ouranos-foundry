@@ -10,6 +10,7 @@ Game features as separate Rust crates for [Bevy](https://bevy.org). Take only wh
 | [`ouranos_camera`](crates/ouranos_camera) | Camera follow, bounds and shake, in 2D and 3D | 0.1 |
 | [`ouranos_combat`](crates/ouranos_combat) | Hitboxes, teams and projectiles, on Avian physics | 0.1 |
 | [`ouranos_effects`](crates/ouranos_effects) | Timed effects that stack, tick and wear off | 0.1 |
+| [`ouranos_grid`](crates/ouranos_grid) | Walking from cell to cell, never two in one | 0.1 |
 | [`ouranos_health`](crates/ouranos_health) | Damage, healing, death and revival | 0.1 |
 | [`ouranos_interaction`](crates/ouranos_interaction) | What the player can use, and which one they mean | 0.1 |
 | [`ouranos_inventory`](crates/ouranos_inventory) | Slots that hold stacks of items | 0.1 |
