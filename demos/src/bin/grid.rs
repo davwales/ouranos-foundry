@@ -255,13 +255,14 @@ fn initial(name: &str) -> impl Bundle {
 }
 
 /// While a key is held, the next cell is the path. In the same schedule as the walking, so that the
-/// steps join.
+/// steps join. A short tap in the middle of a step counts too: it is walked after that step.
 fn steer(
     keys: Res<ButtonInput<KeyCode>>,
     finder: Res<Pathfinder>,
     level: Res<Level>,
     player: Single<(&mut Walker, &mut Player)>,
-    mut was_held: Local<bool>,
+    mut held: Local<IVec2>,
+    mut held_since: Local<IVec2>,
 ) {
     let (mut walker, mut player) = player.into_inner();
     let axis = |more, less| i32::from(keys.pressed(more)) - i32::from(keys.pressed(less));
@@ -284,13 +285,16 @@ fn steer(
     }
 
     if way != IVec2::ZERO {
+        if way != *held {
+            *held_since = walker.cell();
+        }
         player.way = way;
         let next = walker.cell() + way;
         walker.walk([next]);
-    } else if *was_held {
+    } else if *held != IVec2::ZERO && walker.cell() != *held_since {
         walker.stop();
     }
-    *was_held = way != IVec2::ZERO;
+    *held = way;
 }
 
 fn under_mouse(window: &Window, (camera, place): (&Camera, &GlobalTransform)) -> Option<IVec2> {

@@ -141,6 +141,9 @@ fn steer(held: Res<Held>, mut hero: Single<&mut Walker, With<Hero>>) {
 }
 ```
 
+This forgets a key that is tapped in the middle of a step. To walk that way after the step, call
+`stop` only if the hero's cell has changed since the key went down.
+
 ## When somebody is in the way
 
 A step takes its cell when it begins, and a walk that can't go on is over: it says `Blocked`, with the
