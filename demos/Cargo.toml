@@ -25,6 +25,7 @@ ouranos_abilities = { workspace = true, features = ["bevy"] }
 ouranos_camera.workspace = true
 ouranos_combat = { workspace = true, features = ["avian2d"] }
 ouranos_effects = { workspace = true, features = ["bevy"] }
+ouranos_grid = { workspace = true, features = ["bevy"] }
 ouranos_health = { workspace = true, features = ["bevy"] }
 ouranos_interaction.workspace = true
 ouranos_loot.workspace = true
