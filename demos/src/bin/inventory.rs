@@ -11,6 +11,8 @@ use ouranos_rng::SeededRng;
 const SLOT: f32 = 76.0;
 const GAP: f32 = 6.0;
 const MOST_WEIGHT: u32 = 40;
+const CHEST_SLOTS: usize = 12;
+const BAG_SLOTS: usize = 15;
 
 /// In the order that sorting puts them in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -201,8 +203,10 @@ fn pressed(key: KeyCode) -> impl FnMut(Res<ButtonInput<KeyCode>>) -> bool + Clon
 fn setup(mut commands: Commands, mut cursor: ResMut<Cursor>) {
     commands.spawn(Camera2d);
 
-    let chest = commands.spawn((Whose::Chest, Inventory::new(9))).id();
-    let bag = Inventory::new(15).with_rule(Accepts::UpToWeight(MOST_WEIGHT));
+    let chest = commands
+        .spawn((Whose::Chest, Inventory::new(CHEST_SLOTS)))
+        .id();
+    let bag = Inventory::new(BAG_SLOTS).with_rule(Accepts::UpToWeight(MOST_WEIGHT));
     let bag = commands.spawn((Whose::Bag, bag)).id();
     // What is worn is an entity of its own, or taking and sorting would mix it with the bag.
     let hero = Inventory::new(WORN.len()).with_rule(Accepts::Worn);
@@ -222,8 +226,8 @@ fn setup(mut commands: Commands, mut cursor: ResMut<Cursor>) {
         })
         .with_children(|row| {
             for (title, entity, slots, columns) in [
-                ("Chest", chest, 9, 3),
-                ("Bag", bag, 15, 5),
+                ("Chest", chest, CHEST_SLOTS, 3),
+                ("Bag", bag, BAG_SLOTS, 5),
                 ("Worn", hero, WORN.len(), 1),
             ] {
                 let width = columns as f32 * (SLOT + GAP) - GAP;
@@ -408,8 +412,8 @@ fn fill_chest(
             chest.take(slot, u32::MAX);
         }
         for loot in drops {
-            // Nine slots are enough for all that the table can drop.
-            let _ = chest.add(defs, loot.item, loot.quantity);
+            let left = chest.add(defs, loot.item, loot.quantity);
+            assert_eq!(left, 0, "the treasure needs ten slots at most");
         }
     });
     hand.0 = None;
