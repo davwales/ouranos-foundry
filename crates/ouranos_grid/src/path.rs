@@ -10,7 +10,7 @@ use crate::{Key, key};
 const STRAIGHT: u64 = 10;
 const DIAGONAL: u64 = 14;
 
-/// Finds the cheapest path from one cell to another.
+/// Finds the cheapest path from one cell to another, or every cell that is near enough.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "bevy", derive(bevy_ecs::resource::Resource))]
 pub struct Pathfinder {
@@ -103,6 +103,47 @@ impl Pathfinder {
         None
     }
 
+    /// Every cell that a path of at most so many points leads to, with the points it takes, the
+    /// nearest first. Not `from` itself. For marking where a unit can go this turn.
+    ///
+    /// A straight step into a cell takes its `cost`, as [`Pathfinder::find`] has it, and a diagonal
+    /// one 1.4 times that. It stops after [`most_cells`](Self::most_cells), with those it has by then.
+    #[must_use]
+    pub fn reachable(
+        &self,
+        from: IVec2,
+        points: f32,
+        cost: impl Fn(IVec2) -> Option<u32>,
+    ) -> Vec<(IVec2, f32)> {
+        let mut known = BTreeMap::from([(key(from), 0)]);
+        let mut open = BinaryHeap::from([Reverse((0, key(from)))]);
+        let mut reached = Vec::new();
+        while let Some(Reverse((so_far, at))) = open.pop() {
+            // A cheaper way to it was found since.
+            if known.get(&at).is_some_and(|best| *best < so_far) {
+                continue;
+            }
+            if reached.len() >= self.most_cells {
+                break;
+            }
+            let at = IVec2::from(at);
+            reached.push((at, in_points(so_far)));
+            for (next, length) in self.around(at, &cost) {
+                let Some(cost) = cost(next) else {
+                    continue;
+                };
+                let so_far = so_far + length * u64::from(cost.max(1));
+                let is_better = known.get(&key(next)).is_none_or(|best| so_far < *best);
+                if is_better && in_points(so_far) <= points {
+                    known.insert(key(next), so_far);
+                    open.push(Reverse((so_far, key(next))));
+                }
+            }
+        }
+        reached.retain(|(cell, _)| *cell != from);
+        reached
+    }
+
     /// The cells next to one, and how long the step there is.
     fn around(
         &self,
@@ -132,6 +173,11 @@ impl Pathfinder {
             STRAIGHT * (short + long)
         }
     }
+}
+
+/// A straight step into a cell that costs 1 is one point.
+fn in_points(length: u64) -> f32 {
+    length as f32 / STRAIGHT as f32
 }
 
 /// Goes back from the end to the start.

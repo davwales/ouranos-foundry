@@ -212,6 +212,33 @@ fn it_goes_around_others_or_up_to_them_if_there_is_no_way_around() {
 }
 
 #[test]
+fn where_one_can_go_is_around_others_and_not_into_them() {
+    let mut app = app();
+    let walker = spawn(&mut app, 0, 0);
+    let other = spawn(&mut app, 1, 0);
+    let mut reach = |points| {
+        run(&mut app, move |walkers: WalkerMut| {
+            walkers.reachable(walker, points)
+        })
+    };
+    assert_eq!(reach(2.0), [(ivec2(0, 1), 1.0), (ivec2(0, 2), 2.0)]);
+    // Every cell but the walls and those that are taken. The first behind the other is far.
+    let all = reach(100.0);
+    assert_eq!(all.len(), 11);
+    assert!(all.contains(&(ivec2(2, 0), 6.0)));
+
+    assert!(go_to(&mut app, walker, 2, 0));
+    assert_eq!(path(&app, walker).len(), 6);
+
+    app.world_mut().despawn(other);
+    app.world_mut().despawn(walker);
+    let gone = run(&mut app, move |walkers: WalkerMut| {
+        walkers.reachable(walker, 100.0)
+    });
+    assert_eq!(gone, []);
+}
+
+#[test]
 fn without_a_path_nothing_changes() {
     let mut app = app();
     let walker = spawn(&mut app, 0, 0);
