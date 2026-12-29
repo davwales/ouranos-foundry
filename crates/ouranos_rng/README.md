@@ -37,8 +37,12 @@ let prize = rng.pick_weighted([70.0, 25.0, 5.0]); // Some(0), Some(1) or Some(2)
 
 - **The numbers never change.** `tests/csharp.rs` holds numbers recorded from the C# version. A
   change that breaks them breaks every saved seed.
-- **Only `Draw` promises that.** `SeededRng` also works with the `rand` crate's own methods, but
-  `rand` may change what those return in a minor version.
+- **Two seeds can give the same numbers.** For most salts, about 1 seed in 1,000 shares its numbers
+  with another one, sometimes a neighbour. That is rare enough for the seed of a world. For many
+  streams of which no two may be the same, such as one for each enemy, keep to one seed and use
+  `for_coords(seed, number, 0, salt)`.
+- **Only `Draw` promises that they never change.** `SeededRng` also works with the `rand` crate's own
+  methods, but `rand` may change what those return in a minor version.
 - **Nothing panics.** An empty range gives its start, and picking from nothing gives `None`.
   Neither uses up a number.
 - **`chance` always uses one number,** even at 0 or 1, so changing a probability never shifts the

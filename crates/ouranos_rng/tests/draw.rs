@@ -32,6 +32,12 @@ fn every_coordinate_has_a_stream_of_its_own() {
     assert_eq!(streams.len(), 120 * 120);
 }
 
+/// It can't be mended, or the numbers of every seed would change. If this fails, they have.
+#[test]
+fn two_seeds_can_share_a_stream() {
+    assert_eq!(SeededRng::new(895, 7), SeededRng::new(896, 7));
+}
+
 #[test]
 fn numbers_stay_inside_their_range() {
     let mut rng = rng();
