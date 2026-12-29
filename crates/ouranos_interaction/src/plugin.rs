@@ -1,3 +1,4 @@
+use core::cell::LazyCell;
 use core::cmp::Reverse;
 
 use bevy_app::{App, FixedUpdate, Plugin};
@@ -6,7 +7,7 @@ use bevy_ecs::schedule::{InternedScheduleLabel, ScheduleLabel};
 use bevy_ecs::system::SystemParam;
 use bevy_math::FloatOrd;
 use bevy_time::Time;
-use bevy_transform::components::GlobalTransform;
+use bevy_transform::helper::TransformHelper;
 
 use crate::components::Hold;
 use crate::{Interactable, Interactor, LooksAt};
@@ -118,15 +119,24 @@ impl InteractorMut<'_, '_> {
             return false;
         };
 
-        let kind = if interactable.hold > 0.0 && !at_once {
-            interactor.hold = Some(Hold {
-                held: 0.0,
-                needed: interactable.hold,
-            });
+        let starts_hold = interactable.hold > 0.0 && !at_once;
+        let is_holding = interactor.hold.is_some();
+        if starts_hold && is_holding {
+            return true;
+        }
+        let hold = starts_hold.then_some(Hold {
+            held: 0.0,
+            needed: interactable.hold,
+        });
+        let kind = if starts_hold {
             InteractionKind::HoldStarted
         } else {
             InteractionKind::Used
         };
+        // Only then, or a press alone would count as a change of the interactor.
+        if starts_hold || is_holding {
+            interactor.hold = hold;
+        }
         self.messages.write(InteractionMessage {
             interactor: entity,
             interactable: focused,
@@ -137,26 +147,38 @@ impl InteractorMut<'_, '_> {
 }
 
 fn focus(
-    mut interactors: Query<(Entity, &mut Interactor, &GlobalTransform, Option<&LooksAt>)>,
-    interactables: Query<(Entity, &Interactable, &GlobalTransform)>,
+    mut interactors: Query<(Entity, &mut Interactor, Option<&LooksAt>)>,
+    interactables: Query<(Entity, &Interactable)>,
+    transforms: TransformHelper,
     mut messages: MessageWriter<InteractionMessage>,
 ) {
-    for (entity, mut interactor, from, looks_at) in &mut interactors {
+    // Not from its GlobalTransform, which something spawned just now doesn't have yet.
+    let place = |entity| {
+        let at = transforms.compute_global_transform(entity).ok()?;
+        Some(at.translation())
+    };
+    // Worked out once for everyone, and not at all when all of them have a `LooksAt`.
+    let places = LazyCell::new(|| {
+        let enabled = interactables.iter().filter(|(_, it)| it.enabled);
+        let placed = enabled.filter_map(|(target, it)| Some((target, it, place(target)?)));
+        placed.collect::<Vec<_>>()
+    });
+    for (entity, mut interactor, looks_at) in &mut interactors {
         let best = match looks_at {
             Some(LooksAt(target)) => target
+                .filter(|target| *target != entity)
                 .and_then(|target| interactables.get(target).ok())
-                .filter(|(_, interactable, _)| interactable.enabled)
-                .map(|(target, ..)| target),
-            None => interactables
-                .iter()
-                .filter(|(target, interactable, _)| interactable.enabled && *target != entity)
-                .filter_map(|(target, interactable, at)| {
-                    let distance = interactor.distance_to(from, interactable, at)?;
+                .filter(|(_, interactable)| interactable.enabled)
+                .map(|(target, _)| target),
+            None => place(entity).and_then(|from| {
+                let others = places.iter().filter(|(target, ..)| *target != entity);
+                let in_reach = others.filter_map(|(target, interactable, at)| {
+                    let distance = interactor.distance_to(from, interactable, *at)?;
                     // The entity decides a tie, so that the focus never flickers.
-                    Some((Reverse(interactable.priority), FloatOrd(distance), target))
-                })
-                .min()
-                .map(|(.., target)| target),
+                    Some((Reverse(interactable.priority), FloatOrd(distance), *target))
+                });
+                in_reach.min().map(|(.., target)| target)
+            }),
         };
         if best == interactor.focused {
             continue;
