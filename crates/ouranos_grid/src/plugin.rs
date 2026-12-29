@@ -9,7 +9,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_time::Time;
 use glam::IVec2;
 
-use crate::{Pathfinder, WalkReport, Walker, advance, key};
+use crate::{Key, Pathfinder, WalkReport, Walker, advance, key};
 
 /// The ground that is walked on: a resource of the game's own. As long as there is none, nobody
 /// walks.
@@ -91,16 +91,9 @@ impl<M: GridMap> WalkerMut<'_, '_, M> {
             return false;
         };
         let from = walker.cell();
-        let others: BTreeSet<_> = self
-            .walkers
-            .iter()
-            .map(|(_, walker)| key(walker.cell()))
-            .filter(|taken| *taken != key(cell))
-            .collect();
-        let around = |cell| {
-            let is_free = !others.contains(&key(cell));
-            is_free.then(|| map.cost(cell)).flatten()
-        };
+        let mut taken = self.taken();
+        taken.remove(&key(cell));
+        let around = |cell| map.cost(cell).filter(|_| !taken.contains(&key(cell)));
 
         let path = self.finder.find(from, cell, around);
         let path = path.or_else(|| self.finder.find(from, cell, |cell| map.cost(cell)));
@@ -109,6 +102,18 @@ impl<M: GridMap> WalkerMut<'_, '_, M> {
         };
         walker.walk(path);
         true
+    }
+
+    /// Every free cell that a walker can get to with so many points, and the points it takes, around
+    /// everyone who is in the way now. See [`Pathfinder::reachable`].
+    #[must_use]
+    pub fn reachable(&self, entity: Entity, points: f32) -> Vec<(IVec2, f32)> {
+        let (Some(map), Some(walker)) = (&self.map, self.get(entity)) else {
+            return Vec::new();
+        };
+        let taken = self.taken();
+        let around = |cell| map.cost(cell).filter(|_| !taken.contains(&key(cell)));
+        self.finder.reachable(walker.cell(), points, around)
     }
 
     /// Whether one can walk into a cell: there is ground, and nobody is in it.
@@ -137,6 +142,12 @@ impl<M: GridMap> WalkerMut<'_, '_, M> {
     #[must_use]
     pub fn get_mut(&mut self, entity: Entity) -> Option<Mut<'_, Walker>> {
         self.walkers.get_mut(entity).ok().map(|(_, walker)| walker)
+    }
+
+    /// The cells that somebody is in.
+    fn taken(&self) -> BTreeSet<Key> {
+        let walkers = self.walkers.iter();
+        walkers.map(|(_, walker)| key(walker.cell())).collect()
     }
 }
 

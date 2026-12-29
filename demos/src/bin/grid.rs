@@ -133,6 +133,10 @@ struct Tile(IVec2);
 #[derive(Resource, Default)]
 struct IsCalled(bool);
 
+/// Whether the cells that the player can get to are marked.
+#[derive(Resource, Default)]
+struct IsMarked(bool);
+
 #[derive(Resource)]
 struct Dice(SeededRng);
 
@@ -158,12 +162,14 @@ fn main() {
         "W A S D  walk    Left click  walk there    J  walk on until something is in the way\n\
          Right click  build a wall or tear it down    K  the same, in front of you\n\
          Q  call everybody to you, or let them go    E  find ways in four directions or in eight\n\
+         R  mark every cell that takes 6 points or less, where mud takes 2\n\
          A square is the cell that somebody has taken, from the moment they set off",
     )
     .add_plugins(GridPlugin::<Level>::new(Pathfinder::four_ways()))
     .insert_resource(Level::new())
     .insert_resource(Dice(SeededRng::new(221, 0)))
     .init_resource::<IsCalled>()
+    .init_resource::<IsMarked>()
     .add_systems(Startup, setup)
     .add_systems(FixedUpdate, steer.before(GridSystems))
     .add_systems(
@@ -179,6 +185,7 @@ fn main() {
                 draw_level.run_if(resource_changed::<Level>),
                 draw_people,
                 draw_paths,
+                draw_reach,
             ),
         )
             .chain(),
@@ -497,6 +504,25 @@ fn draw_paths(mut gizmos: Gizmos, people: Query<(&Walker, &Person)>) {
         gizmos.linestrip_2d([own].into_iter().chain(path), person.color.with_alpha(0.35));
         if let Some(end) = walker.path().last() {
             gizmos.circle_2d(middle(end.as_vec2()), 5.0, person.color);
+        }
+    }
+}
+
+fn draw_reach(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut is_marked: ResMut<IsMarked>,
+    mut gizmos: Gizmos,
+    player: Single<Entity, With<Player>>,
+    walkers: WalkerMut,
+) {
+    if keys.just_pressed(KeyCode::KeyR) {
+        is_marked.0 = !is_marked.0;
+    }
+    if is_marked.0 {
+        for (cell, points) in walkers.reachable(*player, 6.0) {
+            // The further away, the fainter.
+            let color = palette::PLAYER.with_alpha(1.0 - points / 8.0);
+            gizmos.rect_2d(middle(cell.as_vec2()), Vec2::splat(TILE - 14.0), color);
         }
     }
 }

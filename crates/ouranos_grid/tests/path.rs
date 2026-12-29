@@ -122,9 +122,47 @@ fn it_gives_up_after_looking_at_so_many_cells() {
 }
 
 #[test]
+fn a_cell_is_in_reach_when_its_price_can_just_be_paid() {
+    let map = ["..3.", ".#.."];
+    let reach = |finder: Pathfinder, points| {
+        let reached = finder.reachable(IVec2::ZERO, points, |cell| cost(&map, cell));
+        let cells = reached.into_iter();
+        cells
+            .map(|(cell, points)| (cell.x, cell.y, points))
+            .collect::<Vec<_>>()
+    };
+    let four = Pathfinder::four_ways();
+    assert_eq!(reach(four, 3.9), [(0, 1, 1.0), (1, 0, 1.0)]);
+    assert_eq!(reach(four, 4.0), [(0, 1, 1.0), (1, 0, 1.0), (2, 0, 4.0)]);
+    let all = reach(four, f32::INFINITY);
+    assert_eq!(all.len(), 6);
+    assert!(all.contains(&(3, 1, 6.0)));
+    for nothing in [0.0, 0.9, -1.0, f32::NAN] {
+        assert_eq!(reach(four, nothing), []);
+    }
+
+    let open = |points| Pathfinder::eight_ways().reachable(IVec2::ZERO, points, |_| Some(1));
+    assert_eq!(open(1.3).len(), 4);
+    assert_eq!(open(1.4).len(), 8);
+}
+
+#[test]
+fn a_world_without_an_end_is_reached_as_far_as_the_most_cells() {
+    let finder = Pathfinder::four_ways().most_cells(13);
+    let reached = finder.reachable(IVec2::ZERO, f32::INFINITY, |_| Some(1));
+    // Itself, 4 that are one step away, and 8 that are two.
+    assert_eq!(reached.len(), 12);
+    assert!(reached.iter().all(|(_, points)| *points <= 2.0));
+}
+
+#[test]
 fn the_ends_of_the_world_do_no_harm() {
     let corner = IVec2::MAX;
     let finder = Pathfinder::eight_ways();
+    let reached = finder.reachable(corner, f32::INFINITY, |cell| {
+        (cell.min_element() > i32::MAX - 3).then_some(u32::MAX)
+    });
+    assert_eq!(reached.len(), 8);
     let path = finder.find(corner, corner - 3, |_| Some(u32::MAX)).unwrap();
     assert_eq!(path.len(), 3);
     assert_eq!(finder.find(IVec2::MIN, IVec2::MAX, |_| Some(1)), None);
@@ -177,6 +215,18 @@ fn no_cheaper_path_exists_and_no_cell_is_looked_at_twice() {
                     break;
                 }
             }
+
+            // What is in reach is the same cells for the same points, the nearest first.
+            let points = rng.int(0..=150) as f32 / 10.0;
+            let prices = least.iter().map(|least| *least as f32 / 10.0);
+            let mut near: Vec<_> = cells.iter().copied().zip(prices).skip(1).collect();
+            near.retain(|(_, price)| *price <= points);
+            near.sort_by(|(a, price), (b, other)| {
+                let nearest = price.total_cmp(other);
+                nearest.then((a.x, a.y).cmp(&(b.x, b.y)))
+            });
+            let reached = finder.reachable(IVec2::ZERO, points, cost);
+            assert_eq!(reached, near, "round {round}, with {points}");
 
             let within_reach = least.iter().filter(|least| **least < u32::MAX).count();
             for (i, to) in cells.iter().enumerate().skip(1) {

@@ -99,7 +99,7 @@ fn main() {
 |---|---|
 | `Walker` | Which cell somebody is in, their path, and their speed. A component. |
 | `GridMap` | Says where one can walk, and what it costs. A resource of the game implements it. |
-| `WalkerMut` | Finds a path for a walker, and knows who is in a cell. A system parameter. |
+| `WalkerMut` | Finds a path for a walker or all it can reach, and knows who is in a cell. A system parameter. |
 | `WalkMessage` | What happened, to whom: `SetOff`, `Reached`, `Finished` or `Blocked`. |
 | `Pathfinder` | Finds paths, in four ways or in eight. A resource, and plain Rust. |
 | `GridPlugin` | Moves everyone in `FixedUpdate`, or in the schedule you name. |
@@ -107,6 +107,9 @@ fn main() {
 - **A path of your own:** `walker.walk([ivec2(1, 0), ivec2(2, 0)])`, on the component or through
   `walkers.get_mut(entity)`. The steps needn't be neighbours: a knight's jump is one step too. Only
   the cells themselves have to be free, so a diagonal step of your own goes past the corner of a wall.
+- **Where can it go this turn?** `walkers.reachable(entity, 6.0)` has every free cell that takes 6
+  points or less, and the points each one takes. Mark those, and send the unit to the one that is
+  clicked on with `go_to`: that takes just as many.
 - **Something that is in the way,** such as a crate, a closed door or a shopkeeper, is a `Walker` that
   nobody sends anywhere. To push the crate, give it a path of one cell.
 - **A new level:** insert its map in place of the old one, and `place` whoever comes along. Without a
@@ -175,6 +178,8 @@ again, and not the same moment, or a new place to go.
   several cells. Those who wait for somebody else's cell come after them.
 - **Costs** decide which path is found, not how fast it is walked. The pathfinder doesn't go
   diagonally past the corner of a cell where nobody can walk, or of one it goes around.
+- **Points** are what `reachable` counts in. A straight step takes the cost of the cell it goes to, and
+  a diagonal one 1.4 times that.
 - **A path is fixed when it is found.** If a wall is built on it, the walker is blocked there. If a
   shorter way opens, it doesn't know.
 - **No path:** `go_to` returns false and changes nothing. The pathfinder looks at 10,000 cells at
