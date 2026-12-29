@@ -10,21 +10,30 @@ use crate::{Id, QuestDefs, QuestReport, Quests};
 ///
 /// Add one for each pair of quest and goal the game uses.
 pub struct QuestsPlugin<Q: Id, G: Id> {
-    defs: QuestDefs<Q, G>,
+    defs: Option<QuestDefs<Q, G>>,
 }
 
 impl<Q: Id, G: Id> QuestsPlugin<Q, G> {
     /// Makes the definitions a resource, for [`QuestsMut`] and for a quest log.
     #[must_use]
     pub fn new(defs: QuestDefs<Q, G>) -> Self {
-        Self { defs }
+        Self { defs: Some(defs) }
+    }
+
+    /// Waits until the game inserts the [`QuestDefs`], as when they are read from a file. Until then
+    /// no quest changes, and a loaded one stays as it is.
+    #[must_use]
+    pub fn without_defs() -> Self {
+        Self { defs: None }
     }
 }
 
 impl<Q: Id, G: Id> Plugin for QuestsPlugin<Q, G> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.defs.clone())
-            .add_message::<QuestMessage<Q, G>>()
+        if let Some(defs) = &self.defs {
+            app.insert_resource(defs.clone());
+        }
+        app.add_message::<QuestMessage<Q, G>>()
             .add_systems(FixedUpdate, settle::<Q, G>.in_set(QuestsSystems));
     }
 }
@@ -47,7 +56,7 @@ pub struct QuestMessage<Q: Id, G: Id> {
 /// A change made straight to the [`Quests`] component works too, but only its caller knows.
 #[derive(SystemParam)]
 pub struct QuestsMut<'w, 's, Q: Id, G: Id> {
-    defs: Res<'w, QuestDefs<Q, G>>,
+    defs: Option<Res<'w, QuestDefs<Q, G>>>,
     quests: Query<'w, 's, (Entity, &'static mut Quests<Q, G>)>,
     messages: MessageWriter<'w, QuestMessage<Q, G>>,
 }
@@ -55,7 +64,8 @@ pub struct QuestsMut<'w, 's, Q: Id, G: Id> {
 impl<Q: Id, G: Id> QuestsMut<'_, '_, Q, G> {
     /// Starts a quest from zero. Returns whether it did: not if it is active or completed already.
     pub fn start(&mut self, entity: Entity, id: Q) -> bool {
-        if self.defs.get(&id).is_none() {
+        let defs = self.defs.as_deref();
+        if defs.is_some_and(|defs| defs.get(&id).is_none()) {
             log::error!("no QuestDef for {id:?}, so it was not started");
             return false;
         }
@@ -87,10 +97,14 @@ impl<Q: Id, G: Id> QuestsMut<'_, '_, Q, G> {
     where
         R: IntoIterator<Item = QuestReport<Q, G>>,
     {
+        let Some(defs) = self.defs.as_deref() else {
+            log::error!("there are no QuestDefs yet, so no quest was changed");
+            return false;
+        };
         let Ok((_, quests)) = self.quests.get_mut(entity) else {
             return false;
         };
-        announce(entity, quests, &self.defs, &mut self.messages, change)
+        announce(entity, quests, defs, &mut self.messages, change)
     }
 
     /// The quests of an entity.
@@ -101,8 +115,11 @@ impl<Q: Id, G: Id> QuestsMut<'_, '_, Q, G> {
 }
 
 fn settle<Q: Id, G: Id>(mut all: QuestsMut<Q, G>) {
+    let Some(defs) = all.defs.as_deref() else {
+        return;
+    };
     for (entity, quests) in &mut all.quests {
-        announce(entity, quests, &all.defs, &mut all.messages, Quests::settle);
+        announce(entity, quests, defs, &mut all.messages, Quests::settle);
     }
 }
 

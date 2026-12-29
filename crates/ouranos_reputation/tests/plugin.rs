@@ -74,6 +74,25 @@ fn run<M>(app: &mut App, system: impl IntoSystem<(), (), M> + 'static) {
 }
 
 #[test]
+fn nothing_changes_until_the_definitions_are_there() {
+    let mut app = App::new();
+    app.add_plugins(ReputationPlugin::<Scope, Tier>::without_defs());
+    let entity = app.world_mut().spawn(Reputation::default()).id();
+    run(&mut app, move |mut reputation: ReputationMut| {
+        assert!(!reputation.change(entity, Scope::Mira, 8.0));
+        assert!(!reputation.pin(entity, Scope::Mira, 8.0));
+        assert_eq!(reputation.get(entity), Some(&Reputation::default()));
+    });
+
+    let defs = ouranos_reputation::ReputationDefs::new([(Scope::Mira, ScopeDef::top())]);
+    let tiers = [(Tier::Neutral, 0.0)];
+    app.insert_resource(defs.unwrap().with_tiers(tiers).unwrap());
+    run(&mut app, move |mut reputation: ReputationMut| {
+        assert!(reputation.change(entity, Scope::Mira, 8.0));
+    });
+}
+
+#[test]
 fn changes_and_pins_are_announced_in_the_order_they_happened() {
     let (mut app, entity) = app();
 

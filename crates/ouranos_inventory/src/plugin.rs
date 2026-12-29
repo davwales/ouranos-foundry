@@ -12,7 +12,7 @@ use crate::{Inventory, InventoryReport, ItemDefs, ItemId, SlotRule, Stack};
 ///
 /// `R` is what the slots accept, the same type for every inventory in the game.
 pub struct InventoryPlugin<K: ItemId, R = ()> {
-    defs: ItemDefs<K>,
+    defs: Option<ItemDefs<K>>,
     rule: PhantomData<fn() -> R>,
 }
 
@@ -21,7 +21,17 @@ impl<K: ItemId, R> InventoryPlugin<K, R> {
     #[must_use]
     pub fn new(defs: ItemDefs<K>) -> Self {
         Self {
-            defs,
+            defs: Some(defs),
+            ..Self::without_defs()
+        }
+    }
+
+    /// Waits until the game inserts the [`ItemDefs`], as when they are read from a file. Until then
+    /// no inventory changes.
+    #[must_use]
+    pub fn without_defs() -> Self {
+        Self {
+            defs: None,
             rule: PhantomData,
         }
     }
@@ -29,8 +39,10 @@ impl<K: ItemId, R> InventoryPlugin<K, R> {
 
 impl<K: ItemId, R: SlotRule<K>> Plugin for InventoryPlugin<K, R> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.defs.clone())
-            .add_message::<InventoryMessage<K>>();
+        if let Some(defs) = &self.defs {
+            app.insert_resource(defs.clone());
+        }
+        app.add_message::<InventoryMessage<K>>();
     }
 }
 
@@ -50,7 +62,7 @@ pub struct InventoryMessage<K: ItemId> {
 /// A change made straight to the [`Inventory`] component works too, but only its caller knows.
 #[derive(SystemParam)]
 pub struct InventoryMut<'w, 's, K: ItemId, R: SlotRule<K> = ()> {
-    defs: Res<'w, ItemDefs<K>>,
+    defs: Option<Res<'w, ItemDefs<K>>>,
     inventories: Query<'w, 's, &'static mut Inventory<K, R>>,
     messages: MessageWriter<'w, InventoryMessage<K>>,
 }
@@ -59,7 +71,8 @@ impl<K: ItemId, R: SlotRule<K>> InventoryMut<'_, '_, K, R> {
     /// Puts items in, see [`Inventory::add`]. Returns how many didn't fit.
     #[must_use]
     pub fn add(&mut self, entity: Entity, item: K, count: u32) -> u32 {
-        if self.defs.get(&item).is_none() {
+        let defs = self.defs.as_deref();
+        if defs.is_some_and(|defs| defs.get(&item).is_none()) {
             log::error!("no ItemDef for {item:?}, so it was not added");
         }
         self.change(entity, |inventory, defs| inventory.add(defs, item, count))
@@ -120,15 +133,16 @@ impl<K: ItemId, R: SlotRule<K>> InventoryMut<'_, '_, K, R> {
     }
 
     /// Does several things as one change, and announces what they come to. Returns what `change`
-    /// does, or `None` if the entity has no inventory.
+    /// does, or `None` if the entity has no inventory, or there are no [`ItemDefs`] yet.
     pub fn change<T>(
         &mut self,
         entity: Entity,
         change: impl FnOnce(&mut Inventory<K, R>, &ItemDefs<K>) -> T,
     ) -> Option<T> {
+        let defs = inserted(self.defs.as_deref())?;
         let mut inventory = self.inventories.get_mut(entity).ok()?;
         let before = inventory.clone();
-        let result = change(inventory.bypass_change_detection(), &self.defs);
+        let result = change(inventory.bypass_change_detection(), defs);
         announce(entity, inventory, &before, &mut self.messages);
         Some(result)
     }
@@ -145,17 +159,25 @@ impl<K: ItemId, R: SlotRule<K>> InventoryMut<'_, '_, K, R> {
         b: Entity,
         change: impl FnOnce(&mut Inventory<K, R>, &mut Inventory<K, R>, &ItemDefs<K>) -> T,
     ) -> Option<T> {
+        let defs = inserted(self.defs.as_deref())?;
         let [mut one, mut other] = self.inventories.get_many_mut([a, b]).ok()?;
         let before = (one.clone(), other.clone());
         let result = change(
             one.bypass_change_detection(),
             other.bypass_change_detection(),
-            &self.defs,
+            defs,
         );
         announce(a, one, &before.0, &mut self.messages);
         announce(b, other, &before.1, &mut self.messages);
         Some(result)
     }
+}
+
+fn inserted<K: ItemId>(defs: Option<&ItemDefs<K>>) -> Option<&ItemDefs<K>> {
+    if defs.is_none() {
+        log::error!("there are no ItemDefs yet, so no inventory was changed");
+    }
+    defs
 }
 
 fn announce<K: ItemId, R: SlotRule<K>>(

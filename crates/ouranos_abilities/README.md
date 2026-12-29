@@ -209,6 +209,16 @@ it comes from has `Changed`.
 Add the plugin with `.manual()`. When a character's turn ends, one unit of time is one turn:
 `abilities.change(unit, |abilities, defs| abilities.advance(defs, 1.0))`.
 
+## Definitions from a file
+
+Add `AbilitiesPlugin::<Spell>::without_defs()`, and insert `AbilityDefs` as a resource once the file
+is loaded. Until then no cooldown moves on, not a loaded one either, and `AbilitiesMut` changes
+nothing and logs an error. A system of the game that takes `Res<AbilityDefs<Spell>>` needs
+`.run_if(resource_exists::<AbilityDefs<Spell>>)`.
+
+To replace them while the game runs, insert them again. A cooldown that is under way keeps its
+length.
+
 ## Saving
 
 With the `serde` feature, `Abilities` saves which abilities there are, their slots, and their

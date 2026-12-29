@@ -85,6 +85,31 @@ fn run<M>(
 }
 
 #[test]
+fn nothing_changes_until_the_definitions_are_there() {
+    let mut app = App::new();
+    app.add_plugins(InventoryPlugin::<Item, Rack>::without_defs());
+    let defs = ItemDefs::new([(Item::Potion, ItemDef::stacks_to(10))]).unwrap();
+    let mut loaded = Inventory::new(2);
+    assert_eq!(loaded.add(&defs, Item::Potion, 5), 0);
+    let [bag, chest] = [loaded.clone(), Inventory::new(2)].map(|it| app.world_mut().spawn(it).id());
+    app.world_mut()
+        .run_system_once(move |mut inventories: InventoryMut| {
+            assert_eq!(inventories.add(bag, Item::Potion, 3), 3);
+            assert_eq!(inventories.remove(bag, &Item::Potion, 3), 0);
+            assert_eq!(inventories.move_to((bag, 0), (chest, 0), 3), 0);
+            assert_eq!(inventories.get(bag), Some(&loaded));
+        })
+        .unwrap();
+
+    app.insert_resource(defs);
+    app.world_mut()
+        .run_system_once(move |mut inventories: InventoryMut| {
+            assert_eq!(inventories.move_to((bag, 0), (chest, 0), 3), 3);
+        })
+        .unwrap();
+}
+
+#[test]
 fn every_change_is_announced_in_the_order_it_happened() {
     let (mut app, bag, _) = app();
     let (seen, _) = run(&mut app, move |mut inventories: InventoryMut| {

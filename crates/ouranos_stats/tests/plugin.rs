@@ -87,6 +87,25 @@ fn moved(entity: Entity, id: Stat, before: f32, after: f32) -> StatMessage {
 }
 
 #[test]
+fn nothing_changes_until_the_definitions_are_there() {
+    let mut app = App::new();
+    app.add_plugins(StatsPlugin::<Stat>::without_defs());
+    let entity = app.world_mut().spawn(Stats::default()).id();
+    run(&mut app, move |mut stats: StatsMut| {
+        assert!(!stats.set_base(entity, Stat::Speed, 6.0));
+        assert_eq!(stats.value(entity, &Stat::Speed), None);
+        assert_eq!(stats.get(entity), Some(&Stats::default()));
+    });
+
+    let defs = StatDefs::new([(Stat::Speed, StatDef::new(5.0))]);
+    app.insert_resource(defs.unwrap());
+    run(&mut app, move |mut stats: StatsMut| {
+        assert_eq!(stats.value(entity, &Stat::Speed), Some(5.0));
+        assert!(stats.set_base(entity, Stat::Speed, 6.0));
+    });
+}
+
+#[test]
 fn every_change_is_announced_in_the_order_it_happened() {
     let (mut app, entity) = app();
 

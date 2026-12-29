@@ -55,6 +55,10 @@ fn app(defs: QuestDefs) -> (App, Entity) {
 /// Messages are read in `Update` as a game would. `first` adds systems ahead of the plugin's, so
 /// that only what they say about order puts them after it.
 fn app_with(defs: QuestDefs, first: impl FnOnce(&mut App)) -> (App, Entity) {
+    app_of(QuestsPlugin::new(defs), first)
+}
+
+fn app_of(plugin: QuestsPlugin<Quest, Goal>, first: impl FnOnce(&mut App)) -> (App, Entity) {
     let mut app = App::new();
     // An order that only happens to be right today is an error.
     app.edit_schedule(FixedUpdate, |schedule| {
@@ -64,16 +68,14 @@ fn app_with(defs: QuestDefs, first: impl FnOnce(&mut App)) -> (App, Entity) {
         });
     });
     first(&mut app);
-    app.add_plugins(QuestsPlugin::new(defs))
-        .init_resource::<Seen>()
-        .add_systems(
-            Update,
-            |mut messages: MessageReader<QuestMessage>, mut seen: ResMut<Seen>| {
-                let messages = messages.read().cloned();
-                seen.0
-                    .extend(messages.map(|m| (m.report.id, m.report.kind)));
-            },
-        );
+    app.add_plugins(plugin).init_resource::<Seen>().add_systems(
+        Update,
+        |mut messages: MessageReader<QuestMessage>, mut seen: ResMut<Seen>| {
+            let messages = messages.read().cloned();
+            seen.0
+                .extend(messages.map(|m| (m.report.id, m.report.kind)));
+        },
+    );
     let entity = app.world_mut().spawn(Quests::default()).id();
     (app, entity)
 }
@@ -100,6 +102,38 @@ fn saved(wolves: f32) -> Quests {
     let _ = quests.start(&before, Quest::Boars);
     let _ = quests.count(&before, &Goal::DefeatWolf, wolves);
     quests
+}
+
+#[test]
+fn a_loaded_quest_waits_for_definitions_that_come_later() {
+    let (mut app, entity) = app_of(QuestsPlugin::without_defs(), |_| {});
+    app.world_mut().entity_mut(entity).insert(saved(4.0));
+    run(&mut app, move |mut quests: QuestsMut| {
+        assert!(!quests.start(entity, Quest::Undefined));
+        assert!(!quests.count(entity, &Goal::DefeatWolf, 1.0));
+        assert!(!quests.abandon(entity, &Quest::Wolves));
+    });
+    step(&mut app);
+    assert_eq!(app.world().get::<Quests>(entity), Some(&saved(4.0)));
+    assert_eq!(seen(&mut app), []);
+
+    app.insert_resource(defs(5.0));
+    run(&mut app, move |mut quests: QuestsMut| {
+        assert!(quests.count(entity, &Goal::DefeatWolf, 1.0));
+    });
+    step(&mut app);
+    let progress = Progress {
+        value: 5.0,
+        target: 5.0,
+    };
+    assert_eq!(
+        seen(&mut app),
+        [
+            (Quest::Wolves, Progressed(Goal::DefeatWolf, progress)),
+            (Quest::Wolves, GoalDone(Goal::DefeatWolf)),
+            (Quest::Wolves, Completed),
+        ]
+    );
 }
 
 #[test]

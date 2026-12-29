@@ -264,6 +264,15 @@ fn four_shards_become_a_crystal(
 }
 ```
 
+## Definitions from a file
+
+Add `InventoryPlugin::<Item>::without_defs()`, and insert `ItemDefs` as a resource once the file is
+loaded. Until then `InventoryMut` changes nothing and logs an error. A system of the game that takes
+`Res<ItemDefs<Item>>` needs `.run_if(resource_exists::<ItemDefs<Item>>)`.
+
+To replace them while the game runs, insert them again. What is in a slot stays there, also when it
+wouldn't fit any more.
+
 ## Saving
 
 With the `serde` feature, `Inventory` saves its slots with their ids and counts, but no rules, neither
