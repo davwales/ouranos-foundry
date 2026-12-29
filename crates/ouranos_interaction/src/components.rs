@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
-use bevy_math::Vec3;
+use bevy_math::{Mat3, Vec3};
 use bevy_reflect::prelude::*;
-use bevy_transform::components::Transform;
+use bevy_transform::components::{GlobalTransform, Transform};
 
 /// Something that can be used: a door, a chest, someone to talk to.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -14,7 +14,8 @@ pub struct Interactable {
     pub priority: i32,
     /// How long the button has to be held. 0 is a press.
     pub hold: f64,
-    /// How far it extends around its origin. Reach is measured to its edge.
+    /// How far it extends around its origin, or around its [`InteractionArea`] if it has one. Reach
+    /// is measured to its edge.
     pub radius: f32,
 }
 
@@ -36,6 +37,7 @@ impl Default for Interactable {
 pub struct Interactor {
     reach: f32,
     flat: bool,
+    pub(crate) enabled: bool,
     pub(crate) focused: Option<Entity>,
     pub(crate) hold: Option<Hold>,
 }
@@ -53,6 +55,7 @@ impl Interactor {
         Self {
             reach,
             flat: true,
+            enabled: true,
             focused: None,
             hold: None,
         }
@@ -65,6 +68,13 @@ impl Interactor {
             flat: false,
             ..Self::new_2d(reach)
         }
+    }
+
+    /// Whether it can use anything. [`InteractorMut::set_enabled`](crate::InteractorMut::set_enabled)
+    /// turns it off and on.
+    #[must_use]
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
     }
 
     /// What pressing the button would use.
@@ -80,19 +90,59 @@ impl Interactor {
             .map(|hold| (hold.held / hold.needed).min(1.0) as f32)
     }
 
-    /// How far away it is, if that is within reach.
+    /// How far away it is, from edge to edge and from middle to middle, if that is within reach.
     pub(crate) fn distance_to(
         &self,
-        from: Vec3,
+        from: &Extent,
         interactable: &Interactable,
-        at: Vec3,
-    ) -> Option<f32> {
-        let mut between = at - from;
+        at: &Extent,
+    ) -> Option<(f32, f32)> {
+        let mut between = (at.center - from.center).abs();
         if self.flat {
-            between *= Vec3::new(1.0, 1.0, 0.0);
+            between.z = 0.0;
         }
-        let distance = (between.length() - interactable.radius).max(0.0);
-        (distance <= self.reach).then_some(distance)
+        let gap = (between - from.half_size - at.half_size).max(Vec3::ZERO);
+        let distance = (gap.length() - interactable.radius).max(0.0);
+        (distance <= self.reach).then_some((distance, between.length()))
+    }
+}
+
+/// Goes on an [`Interactable`] or an [`Interactor`] that is a box and not a point, such as a tall
+/// door. Reach is measured from the edge of one to the edge of the other.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq)]
+#[reflect(Component, Default)]
+pub struct InteractionArea {
+    /// Where its middle is, from the origin of the entity.
+    pub center: Vec3,
+    /// How wide, high and deep it is. In 2D the depth is not used.
+    pub size: Vec3,
+}
+
+/// Where something is and how far it extends, in the world.
+pub(crate) struct Extent {
+    center: Vec3,
+    half_size: Vec3,
+}
+
+impl Extent {
+    /// The upright box around an area that turned with its entity.
+    pub(crate) fn new(at: &GlobalTransform, area: Option<&InteractionArea>) -> Self {
+        let Some(area) = area else {
+            return Self {
+                center: at.translation(),
+                half_size: Vec3::ZERO,
+            };
+        };
+        // Shrunk to nothing it has none, and would be in reach of everyone.
+        let rotation = Some(at.rotation()).filter(|rotation| rotation.is_finite());
+        let turned = Mat3::from_quat(rotation.unwrap_or_default());
+        let half = area.size / 2.0;
+        Self {
+            center: at.translation() + turned * area.center,
+            half_size: turned.x_axis.abs() * half.x
+                + turned.y_axis.abs() * half.y
+                + turned.z_axis.abs() * half.z,
+        }
     }
 }
 
@@ -101,3 +151,9 @@ impl Interactor {
 #[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[reflect(Component, Default)]
 pub struct LooksAt(pub Option<Entity>);
+
+/// Goes on an [`Interactor`] to say what it is after: what the player clicked on. That is focused
+/// before anything else, whatever the priorities, but only once it is in reach.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[reflect(Component, Default)]
+pub struct Wants(pub Option<Entity>);
