@@ -326,7 +326,8 @@ fn an_interactor_that_is_turned_off_lets_go_at_once() {
     let turn = |world: &mut World, enabled| {
         let player = world.player;
         let turn = move |mut interact: InteractorMut| {
-            interact.set_enabled(player, enabled);
+            assert!(interact.set_enabled(player, enabled));
+            assert!(!interact.set_enabled(player, enabled));
             interact.get(player).unwrap().focused()
         };
         world.app.world_mut().run_system_once(turn).unwrap()
@@ -350,6 +351,9 @@ fn an_interactor_that_is_turned_off_lets_go_at_once() {
 
     turn(&mut world, true);
     assert_eq!(world.seen(), [(chest, Focused)]);
+
+    world.app.world_mut().despawn(player);
+    assert!(!world.act(|interact, player| interact.set_enabled(player, false)));
 }
 
 #[test]
@@ -682,10 +686,7 @@ fn an_interactor_only_changes_when_its_focus_or_its_hold_does() {
     assert_eq!(world.app.world().resource::<Changes>().0, 3);
 
     // It is on already.
-    world.act(|interact, player| {
-        interact.set_enabled(player, true);
-        true
-    });
+    assert!(!world.act(|interact, player| interact.set_enabled(player, true)));
     world.step(1);
     assert_eq!(world.app.world().resource::<Changes>().0, 3);
 }

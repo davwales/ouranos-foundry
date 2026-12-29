@@ -109,16 +109,20 @@ impl InteractorMut<'_, '_> {
     }
 
     /// Turns an interactor off, as for a conversation, or on again. One that is off loses its focus
-    /// at once, and gets none until it is on.
-    pub fn set_enabled(&mut self, entity: Entity, enabled: bool) {
-        if let Ok(mut interactor) = self.interactors.get_mut(entity)
-            && interactor.enabled != enabled
-        {
-            interactor.enabled = enabled;
-            if !enabled {
-                set_focus(entity, &mut interactor, None, &mut self.messages);
-            }
+    /// at once, and gets none until it is on. Returns whether that changed anything: not if it was
+    /// so already, or the entity is gone.
+    pub fn set_enabled(&mut self, entity: Entity, enabled: bool) -> bool {
+        let Ok(mut interactor) = self.interactors.get_mut(entity) else {
+            return false;
+        };
+        if interactor.enabled == enabled {
+            return false;
         }
+        interactor.enabled = enabled;
+        if !enabled {
+            set_focus(entity, &mut interactor, None, &mut self.messages);
+        }
+        true
     }
 
     /// The interactor of an entity.

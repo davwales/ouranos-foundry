@@ -99,6 +99,7 @@ App::new()
   not even from `LooksAt`.
 - **A focus that is despawned is `Unfocused`** on the next step like any other. Its entity is gone
   when you read that.
+- **An entity that is gone** can't press, use or be turned off: `InteractorMut` returns false.
 - **An interactor that is despawned reports nothing.** Draw a highlight from `focused()` each frame
   rather than from messages, and it can't be left behind.
 - **It runs in `FixedUpdate`:** first focus, then holds. Positions are those of that moment, also of
