@@ -4,7 +4,7 @@
 mod components;
 mod plugin;
 
-pub use components::{Interactable, Interactor, LooksAt};
+pub use components::{Interactable, InteractionArea, Interactor, LooksAt, Wants};
 pub use plugin::{
     InteractionKind, InteractionMessage, InteractionPlugin, InteractionSystems, InteractorMut,
 };
