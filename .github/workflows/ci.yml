@@ -1,7 +1,11 @@
 name: CI
 
+# A pull request can only read its own caches and those of main. So main runs too, or each pull
+# request would build all of Bevy first.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -25,6 +29,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.stage }}
+          # GitHub keeps 10 GB. If each pull request saved its own, they would push out those of main.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-hack,cargo-semver-checks
