@@ -8,21 +8,30 @@ use crate::{Reputation, ReputationDefs, ReputationId, ReputationReport, Reputati
 /// Makes the rules a resource and [`ReputationMessage`] a message. Nothing here passes with time,
 /// so it adds no system.
 pub struct ReputationPlugin<K: ReputationId, T: ReputationTier = ()> {
-    defs: ReputationDefs<K, T>,
+    defs: Option<ReputationDefs<K, T>>,
 }
 
 impl<K: ReputationId, T: ReputationTier> ReputationPlugin<K, T> {
     /// The rules can still be added to while the game runs, with [`ReputationDefs::add`].
     #[must_use]
     pub fn new(defs: ReputationDefs<K, T>) -> Self {
-        Self { defs }
+        Self { defs: Some(defs) }
+    }
+
+    /// Waits until the game inserts the [`ReputationDefs`], as when they are read from a file. Until
+    /// then no standing changes.
+    #[must_use]
+    pub fn without_defs() -> Self {
+        Self { defs: None }
     }
 }
 
 impl<K: ReputationId, T: ReputationTier> Plugin for ReputationPlugin<K, T> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.defs.clone())
-            .add_message::<ReputationMessage<K, T>>();
+        if let Some(defs) = &self.defs {
+            app.insert_resource(defs.clone());
+        }
+        app.add_message::<ReputationMessage<K, T>>();
     }
 }
 
@@ -40,7 +49,7 @@ pub struct ReputationMessage<K: ReputationId, T: ReputationTier = ()> {
 /// A change made straight to the [`Reputation`] component works too, but only its caller knows.
 #[derive(SystemParam)]
 pub struct ReputationMut<'w, 's, K: ReputationId, T: ReputationTier = ()> {
-    defs: Res<'w, ReputationDefs<K, T>>,
+    defs: Option<Res<'w, ReputationDefs<K, T>>>,
     reputations: Query<'w, 's, &'static mut Reputation<K>>,
     messages: MessageWriter<'w, ReputationMessage<K, T>>,
 }
@@ -49,7 +58,7 @@ impl<K: ReputationId, T: ReputationTier> ReputationMut<'_, '_, K, T> {
     /// Raises an entity's standing with a scope, or lowers it with a negative amount. The rest of
     /// the scope's line shares in it. Returns whether any standing moved.
     pub fn change(&mut self, entity: Entity, id: K, amount: f32) -> bool {
-        self.knows(&id)
+        !self.lacks(&id)
             && self.edit(entity, |reputation, defs| {
                 reputation.change(defs, id, amount)
             })
@@ -58,7 +67,7 @@ impl<K: ReputationId, T: ReputationTier> ReputationMut<'_, '_, K, T> {
     /// Fixes an entity's standing with a scope, whatever happens on its line. Returns whether the
     /// standing moved.
     pub fn pin(&mut self, entity: Entity, id: K, standing: f32) -> bool {
-        self.knows(&id)
+        !self.lacks(&id)
             && self.edit(entity, |reputation, defs| {
                 reputation.pin(defs, id, standing)
             })
@@ -75,12 +84,14 @@ impl<K: ReputationId, T: ReputationTier> ReputationMut<'_, '_, K, T> {
         self.reputations.get(entity).ok()
     }
 
-    fn knows(&self, id: &K) -> bool {
-        let known = self.defs.get(id).is_some();
-        if !known {
+    /// Not when there are no definitions at all, which `edit` logs.
+    fn lacks(&self, id: &K) -> bool {
+        let defs = self.defs.as_deref();
+        let lacks = defs.is_some_and(|defs| defs.get(id).is_none());
+        if lacks {
             log::error!("no ScopeDef for {id:?}, so its standing stays as it is");
         }
-        known
+        lacks
     }
 
     fn edit<R>(
@@ -91,13 +102,17 @@ impl<K: ReputationId, T: ReputationTier> ReputationMut<'_, '_, K, T> {
     where
         R: IntoIterator<Item = ReputationReport<K, T>>,
     {
+        let Some(defs) = self.defs.as_deref() else {
+            log::error!("there are no ReputationDefs yet, so no standing was changed");
+            return false;
+        };
         let Ok(mut reputation) = self.reputations.get_mut(entity) else {
             return false;
         };
 
         // Not every edit is a change, and one that is recorded behind a pin has no report.
         let mut edited = reputation.clone();
-        let reports = edit(&mut edited, &self.defs);
+        let reports = edit(&mut edited, defs);
         reputation.set_if_neq(edited);
 
         let mut moved = false;

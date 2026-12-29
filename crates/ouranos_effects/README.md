@@ -139,6 +139,16 @@ fn haste_wears_you_out(
 Add the plugin with `.manual()`. When a character's turn ends, one unit of time is one turn:
 `effects.change(unit, |effects, defs| effects.advance(defs, 1.0))`.
 
+## Definitions from a file
+
+Add `EffectsPlugin::<Effect>::without_defs()`, and insert `EffectDefs` as a resource once the file
+is loaded. Until then no effect moves on, not a loaded one either, and `EffectsMut` changes nothing
+and logs an error. A system of the game that takes `Res<EffectDefs<Effect>>` needs
+`.run_if(resource_exists::<EffectDefs<Effect>>)`.
+
+To replace them while the game runs, insert them again. What is active keeps the time it has left,
+and ticks at its new pace.
+
 ## Saving
 
 With the `serde` feature, `Effects` saves its ids, stacks, sources, time left and tick phase, but

@@ -128,6 +128,16 @@ Bevy doesn't let a system read `ReputationMessage` and take `ReputationMut` side
 in a `ParamSet`, and collect what you read before you change anything. The answer is announced
 after what it answers.
 
+## Definitions from a file
+
+Add `ReputationPlugin::<Scope, Tier>::without_defs()`, and insert `ReputationDefs` as a resource
+once the file is loaded. Until then `ReputationMut` changes nothing and logs an error. A system of
+the game that takes `Res<ReputationDefs<Scope, Tier>>` needs
+`.run_if(resource_exists::<ReputationDefs<Scope, Tier>>)`.
+
+To replace them while the game runs, insert them again. Every standing follows at once, and nothing
+is reported.
+
 ## Saving
 
 With the `serde` feature, `Reputation` saves the changes and the pins, but no standings and no

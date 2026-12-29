@@ -13,7 +13,7 @@ use crate::{Apply, EffectDefs, EffectId, EffectReport, Effects};
 ///
 /// Add one for each pair of id and source the game uses.
 pub struct EffectsPlugin<K: EffectId, S = ()> {
-    defs: EffectDefs<K>,
+    defs: Option<EffectDefs<K>>,
     schedule: Option<InternedScheduleLabel>,
     source: PhantomData<fn() -> S>,
 }
@@ -23,7 +23,17 @@ impl<K: EffectId, S> EffectsPlugin<K, S> {
     #[must_use]
     pub fn new(defs: EffectDefs<K>) -> Self {
         Self {
-            defs,
+            defs: Some(defs),
+            ..Self::without_defs()
+        }
+    }
+
+    /// Waits until the game inserts the [`EffectDefs`], as when they are read from a file. Until
+    /// then no effect changes, and a loaded one stays as it is.
+    #[must_use]
+    pub fn without_defs() -> Self {
+        Self {
+            defs: None,
             schedule: Some(FixedUpdate.intern()),
             source: PhantomData,
         }
@@ -46,8 +56,10 @@ impl<K: EffectId, S> EffectsPlugin<K, S> {
 
 impl<K: EffectId, S: Clone + Send + Sync + 'static> Plugin for EffectsPlugin<K, S> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.defs.clone())
-            .add_message::<EffectMessage<K, S>>();
+        if let Some(defs) = &self.defs {
+            app.insert_resource(defs.clone());
+        }
+        app.add_message::<EffectMessage<K, S>>();
         if let Some(schedule) = self.schedule {
             app.add_systems(schedule, advance::<K, S>.in_set(EffectsSystems));
         }
@@ -72,7 +84,7 @@ pub struct EffectMessage<K: EffectId, S: Send + Sync + 'static = ()> {
 /// A change made straight to the [`Effects`] component works too, but only its caller knows.
 #[derive(SystemParam)]
 pub struct EffectsMut<'w, 's, K: EffectId, S: Clone + Send + Sync + 'static = ()> {
-    defs: Res<'w, EffectDefs<K>>,
+    defs: Option<Res<'w, EffectDefs<K>>>,
     effects: Query<'w, 's, (Entity, &'static mut Effects<K, S>)>,
     messages: MessageWriter<'w, EffectMessage<K, S>>,
 }
@@ -81,7 +93,8 @@ impl<K: EffectId, S: Clone + Send + Sync + 'static> EffectsMut<'_, '_, K, S> {
     /// Applies an effect. Returns whether anything changed.
     pub fn apply(&mut self, entity: Entity, effect: impl Into<Apply<K, S>>) -> bool {
         let apply = effect.into();
-        if self.defs.get(apply.id()).is_none() {
+        let defs = self.defs.as_deref();
+        if defs.is_some_and(|defs| defs.get(apply.id()).is_none()) {
             log::error!("no EffectDef for {:?}, so it was not applied", apply.id());
             return false;
         }
@@ -103,10 +116,14 @@ impl<K: EffectId, S: Clone + Send + Sync + 'static> EffectsMut<'_, '_, K, S> {
     where
         R: IntoIterator<Item = EffectReport<K, S>>,
     {
+        let Some(defs) = self.defs.as_deref() else {
+            log::error!("there are no EffectDefs yet, so no effect was changed");
+            return false;
+        };
         let Ok((_, effects)) = self.effects.get_mut(entity) else {
             return false;
         };
-        announce(entity, effects, &self.defs, &mut self.messages, change)
+        announce(entity, effects, defs, &mut self.messages, change)
     }
 
     /// The effects of an entity.
@@ -120,15 +137,14 @@ fn advance<K: EffectId, S: Clone + Send + Sync + 'static>(
     time: Res<Time>,
     mut all: EffectsMut<K, S>,
 ) {
+    let Some(defs) = all.defs.as_deref() else {
+        return;
+    };
     let dt = time.delta_secs_f64();
     for (entity, effects) in &mut all.effects {
-        announce(
-            entity,
-            effects,
-            &all.defs,
-            &mut all.messages,
-            |effects, defs| effects.advance(defs, dt),
-        );
+        announce(entity, effects, defs, &mut all.messages, |effects, defs| {
+            effects.advance(defs, dt)
+        });
     }
 }
 

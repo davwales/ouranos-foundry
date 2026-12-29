@@ -53,15 +53,17 @@ impl Mana {
 #[derive(Resource, Default)]
 struct Seen(Vec<(Entity, AbilityReportKind)>);
 
-fn plugin() -> AbilitiesPlugin<Ability, Slot> {
+fn defs() -> AbilityDefs<Ability> {
     let beam = HoldDef::endless().paid(HoldCost::Drained);
-    AbilitiesPlugin::new(
-        AbilityDefs::new([
-            (Ability::Bolt, AbilityDef::new().cooldown(1.0).cost(10.0)),
-            (Ability::Beam, AbilityDef::new().cost(40.0).hold(beam)),
-        ])
-        .unwrap(),
-    )
+    AbilityDefs::new([
+        (Ability::Bolt, AbilityDef::new().cooldown(1.0).cost(10.0)),
+        (Ability::Beam, AbilityDef::new().cost(40.0).hold(beam)),
+    ])
+    .unwrap()
+}
+
+fn plugin() -> AbilitiesPlugin<Ability, Slot> {
+    AbilitiesPlugin::new(defs())
 }
 
 fn app(plugin: AbilitiesPlugin<Ability, Slot>) -> (App, Entity) {
@@ -115,6 +117,30 @@ fn update(app: &mut App, times: u32) {
     for _ in 0..times {
         app.update();
     }
+}
+
+#[test]
+fn a_loaded_cooldown_waits_for_definitions_that_come_later() {
+    let (mut app, entity) = app(AbilitiesPlugin::without_defs());
+    let mut loaded = Abilities::new([Ability::Bolt]);
+    assert!(loaded.activate(&defs(), &Ability::Bolt, free).is_ok());
+    app.world_mut().entity_mut(entity).insert(loaded.clone());
+    run(&mut app, move |mut abilities: AbilitiesMut| {
+        let refused = abilities.activate(entity, &Ability::Bolt, free);
+        assert_eq!(refused, Err(Refusal::Unknown));
+        assert!(!abilities.grant(entity, Ability::Beam));
+    });
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<Abilities>(entity), Some(&loaded));
+    assert_eq!(seen(&app), []);
+
+    app.insert_resource(defs());
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(seen(&app), [READY]);
 }
 
 #[test]

@@ -28,9 +28,13 @@ type EffectMessage = ouranos_effects::EffectMessage<Effect>;
 #[derive(Resource, Default)]
 struct Seen(Vec<(Entity, EffectReportKind)>);
 
-fn plugin() -> EffectsPlugin<Effect> {
+fn defs() -> EffectDefs<Effect> {
     let poison = EffectDef::timed(1.0).tick_every(0.5);
-    EffectsPlugin::new(EffectDefs::new([(Effect::Poison, poison)]).unwrap())
+    EffectDefs::new([(Effect::Poison, poison)]).unwrap()
+}
+
+fn plugin() -> EffectsPlugin<Effect> {
+    EffectsPlugin::new(defs())
 }
 
 fn app(plugin: EffectsPlugin<Effect>) -> (App, Entity) {
@@ -93,6 +97,29 @@ fn changes_and_the_countdown_are_announced_in_the_order_they_happened() {
 
     assert_eq!(seen(&app), [Applied, Refreshed, Ticked, Ticked, Expired]);
     assert!(app.world().get::<Effects>(entity).unwrap().is_empty());
+}
+
+#[test]
+fn a_loaded_effect_waits_for_definitions_that_come_later() {
+    let (mut app, entity) = app(EffectsPlugin::without_defs());
+    let mut loaded = Effects::default();
+    let _ = loaded.apply(&defs(), Effect::Poison);
+    app.world_mut().entity_mut(entity).insert(loaded.clone());
+    run(&mut app, move |mut effects: EffectsMut| {
+        assert!(!effects.apply(entity, Effect::Poison));
+        assert!(!effects.remove(entity, &Effect::Poison));
+    });
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<Effects>(entity), Some(&loaded));
+    assert_eq!(seen(&app), []);
+
+    app.insert_resource(defs());
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(seen(&app), [Ticked, Ticked, Expired]);
 }
 
 #[test]

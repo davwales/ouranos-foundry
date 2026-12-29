@@ -8,21 +8,30 @@ use crate::{Modifier, StatDefs, StatId, StatReport, StatSource, Stats};
 /// Makes [`StatsMut`] work for one kind of id. It adds no systems: stats change only when the
 /// game changes them.
 pub struct StatsPlugin<K: StatId> {
-    defs: StatDefs<K>,
+    defs: Option<StatDefs<K>>,
 }
 
 impl<K: StatId> StatsPlugin<K> {
     /// Takes the definitions, and makes them a resource.
     #[must_use]
     pub fn new(defs: StatDefs<K>) -> Self {
-        Self { defs }
+        Self { defs: Some(defs) }
+    }
+
+    /// Waits until the game inserts the [`StatDefs`], as when they are read from a file. Until then
+    /// no stat changes.
+    #[must_use]
+    pub fn without_defs() -> Self {
+        Self { defs: None }
     }
 }
 
 impl<K: StatId> Plugin for StatsPlugin<K> {
     fn build(&self, app: &mut App) {
-        app.insert_resource(self.defs.clone())
-            .add_message::<StatMessage<K>>();
+        if let Some(defs) = &self.defs {
+            app.insert_resource(defs.clone());
+        }
+        app.add_message::<StatMessage<K>>();
     }
 }
 
@@ -41,7 +50,7 @@ pub struct StatMessage<K: StatId> {
 /// A change made straight to the [`Stats`] component works too, but nobody is told.
 #[derive(SystemParam)]
 pub struct StatsMut<'w, 's, K: StatId, S: StatSource> {
-    defs: Res<'w, StatDefs<K>>,
+    defs: Option<Res<'w, StatDefs<K>>>,
     stats: Query<'w, 's, &'static mut Stats<K, S>>,
     messages: MessageWriter<'w, StatMessage<K>>,
 }
@@ -83,13 +92,17 @@ impl<K: StatId, S: StatSource> StatsMut<'_, '_, K, S> {
         entity: Entity,
         change: impl FnOnce(&mut Stats<K, S>, &StatDefs<K>),
     ) -> bool {
+        let Some(defs) = self.defs.as_deref() else {
+            log::error!("there are no StatDefs yet, so no stat was changed");
+            return false;
+        };
         let Ok(mut component) = self.stats.get_mut(entity) else {
             return false;
         };
         let stats = component.bypass_change_detection();
         let before = stats.clone();
-        change(stats, &self.defs);
-        let reports = stats.moved_since(&before, &self.defs);
+        change(stats, defs);
+        let reports = stats.moved_since(&before, defs);
         // Also when no value moved: a list of modifiers on the screen has to be drawn again.
         if *stats != before {
             component.set_changed();
@@ -102,11 +115,12 @@ impl<K: StatId, S: StatSource> StatsMut<'_, '_, K, S> {
         moved
     }
 
-    /// The final value of a stat. `None` if the entity has no stats component.
+    /// The final value of a stat. `None` if the entity has no stats component, or there are no
+    /// [`StatDefs`] yet.
     #[must_use]
     pub fn value(&self, entity: Entity, stat: &K) -> Option<f32> {
         let stats = self.get(entity)?;
-        Some(stats.value(&self.defs, stat))
+        Some(stats.value(self.defs.as_deref()?, stat))
     }
 
     /// The stats of an entity.

@@ -137,6 +137,15 @@ is shown each time: a sound, or "+5 strength" above a head.
 - **A stat without a definition** starts at 0 and has no limits.
 - **A number that isn't finite** is left out, and `StatsMut` logs an error. A value is always finite.
 
+## Definitions from a file
+
+Add `StatsPlugin::<Stat>::without_defs()`, and insert `StatDefs` as a resource once the file is
+loaded. Until then `StatsMut` changes nothing and logs an error, and its `value` is `None`. A system
+of the game that takes `Res<StatDefs<Stat>>` needs `.run_if(resource_exists::<StatDefs<Stat>>)`.
+
+To replace them while the game runs, insert them again. Every value follows at once, but nobody is
+told: work out again what follows a stat.
+
 ## Saving
 
 With the `serde` feature, `Stats` saves the bases an entity has of its own, and nothing else. A stat

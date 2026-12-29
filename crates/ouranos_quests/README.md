@@ -196,6 +196,16 @@ every deed to both. The `quests` demo does.
   others as they are.
 - **Progress towards a locked one** is `progress(defs, id)`, as in a quest log.
 
+## Definitions from a file
+
+Add `QuestsPlugin::<Quest, Goal>::without_defs()`, and insert `QuestDefs` as a resource once the
+file is loaded. Until then every quest stays as it was loaded, and `QuestsMut` changes nothing and
+logs an error. A system of the game that takes `Res<QuestDefs<Quest, Goal>>` needs
+`.run_if(resource_exists::<QuestDefs<Quest, Goal>>)`.
+
+To replace them while the game runs, insert them again. The next `FixedUpdate` puts the active
+quests right, as it does after loading.
+
 ## Saving
 
 With the `serde` feature, `Quests` saves ids and progress, but no targets. `QuestDefs` can be read

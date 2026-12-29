@@ -42,7 +42,9 @@ kind, and add its row to the [README](../README.md) and its demo to
 10. **Bad configuration is an error when it is built.** Nothing panics, and no system returns an
     error. What can only show at run time is logged and skipped.
 11. **One `<Name>Plugin` per crate, and one `<Name>Systems` set if it has systems,** built on
-    `bevy_ecs` and the like, never on `bevy`.
+    `bevy_ecs` and the like, never on `bevy`. If it has definitions, `without_defs()` waits for a
+    game that reads them from a file: until they are there its systems leave everything as it is, and
+    `<Component>Mut` changes nothing and logs an error.
 12. **No UI, no sound, no input keys, no text for the player.** A crate offers what those need, and
     its demo shows them.
 13. **Leave out what no game asks for.** An option nobody uses is code to read, test and port.
