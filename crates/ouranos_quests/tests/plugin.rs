@@ -6,7 +6,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 use bevy_ecs::system::RunSystemOnce;
-use ouranos_quests::QuestReportKind::{Abandoned, Completed, GoalDone, Progressed, Started};
+use ouranos_quests::QuestReportKind::{
+    Abandoned, Completed, Failed, Forgotten, GoalDone, Progressed, Started,
+};
 use ouranos_quests::{Progress, QuestDef, QuestReportKind, QuestsPlugin, QuestsSystems};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,6 +136,22 @@ fn a_loaded_quest_waits_for_definitions_that_come_later() {
             (Quest::Wolves, Completed),
         ]
     );
+}
+
+#[test]
+fn failing_and_forgetting_are_announced_too() {
+    let (mut app, entity) = app(defs(2.0));
+    run(&mut app, move |mut quests: QuestsMut| {
+        assert!(quests.start(entity, Quest::Wolves));
+        assert!(quests.fail(entity, &Quest::Wolves));
+        assert!(!quests.start(entity, Quest::Wolves));
+        assert!(quests.forget(entity, &Quest::Wolves));
+        assert!(!quests.forget(entity, &Quest::Wolves));
+        assert!(quests.start(entity, Quest::Wolves));
+    });
+    step(&mut app);
+    let kinds: Vec<_> = seen(&mut app).into_iter().map(|(_, kind)| kind).collect();
+    assert_eq!(kinds, [Started, Failed, Forgotten, Started]);
 }
 
 #[test]

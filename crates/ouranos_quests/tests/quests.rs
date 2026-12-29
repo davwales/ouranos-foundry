@@ -1,7 +1,9 @@
 //! The rules of quests: progress, completion, the order of reports, and definitions that changed.
 #![allow(clippy::unwrap_used)]
 
-use ouranos_quests::QuestReportKind::{Abandoned, Completed, GoalDone, Progressed, Started};
+use ouranos_quests::QuestReportKind::{
+    Abandoned, Completed, Failed, Forgotten, GoalDone, Progressed, Started,
+};
 use ouranos_quests::{BadQuest, Progress, QuestDef, QuestReport, QuestReportKind};
 
 type Quests = ouranos_quests::Quests<&'static str, &'static str>;
@@ -231,6 +233,81 @@ fn an_abandoned_quest_starts_from_zero() {
         values(&quests, &defs, "hunt"),
         [("wolf", 0.0), ("elder", 0.0)]
     );
+}
+
+#[test]
+fn a_failed_quest_is_over_and_cannot_be_started_again() {
+    let defs = defs();
+    let mut quests = started(&defs, &["hunt", "cull"]);
+    let _ = quests.count(&defs, &"wolf", 1.0);
+
+    assert_eq!(kind(quests.fail(&"hunt")), Some(Failed));
+    assert_eq!(quests.fail(&"hunt"), None);
+    assert!(quests.is_failed(&"hunt"));
+    assert!(!quests.is_active(&"hunt") && !quests.is_completed(&"hunt"));
+    assert_eq!(quests.failed().collect::<Vec<_>>(), [&"hunt"]);
+
+    // Neither by itself, nor with all others, and no deed counts for it.
+    assert_eq!(quests.start(&defs, "hunt"), None);
+    assert_eq!(all(quests.start_all(&defs)), [("save up", Started)]);
+    assert_eq!(quests.count(&defs, &"elder", 1.0), []);
+    assert_eq!(quests.complete(&"hunt"), None);
+    assert_eq!(quests.settle(&only("other", &[("wolf", 1.0)])).len(), 2);
+    assert!(quests.is_failed(&"hunt"));
+}
+
+#[test]
+fn only_an_active_quest_can_fail() {
+    let defs = defs();
+    let mut quests = started(&defs, &["hunt"]);
+    let _ = quests.complete(&"hunt");
+    assert_eq!(quests.fail(&"hunt"), None);
+    assert_eq!(quests.fail(&"cull"), None);
+    assert!(quests.is_completed(&"hunt"));
+    assert_eq!(quests.failed().count(), 0);
+}
+
+#[test]
+fn a_quest_that_ended_can_be_done_again_once_it_is_forgotten() {
+    let defs = defs();
+    let mut quests = started(&defs, &["cull", "hunt"]);
+    let _ = quests.count(&defs, &"wolf", 1.0);
+    assert_eq!(quests.forget(&"cull"), None);
+    assert_eq!(quests.forget(&"save up"), None);
+    assert!(quests.is_active(&"cull"));
+
+    let _ = quests.fail(&"cull");
+    let _ = quests.complete(&"hunt");
+    for id in ["cull", "hunt"] {
+        assert_eq!(kind(quests.forget(&id)), Some(Forgotten));
+        assert_eq!(quests.forget(&id), None);
+        assert_eq!(kind(quests.start(&defs, id)), Some(Started));
+        assert!(
+            values(&quests, &defs, id)
+                .iter()
+                .all(|(_, value)| *value == 0.0)
+        );
+    }
+
+    let _ = quests.count(&defs, &"boar", 2.0);
+    let again = all(quests.count(&defs, &"wolf", 2.0));
+    assert!(again.contains(&("cull", Completed)));
+}
+
+#[test]
+fn the_progress_of_one_goal_is_the_one_in_the_list() {
+    let defs = defs();
+    let mut quests = started(&defs, &["hunt"]);
+    let _ = quests.count(&defs, &"wolf", 2.0);
+    let wolves = |value| {
+        let target = 3.0;
+        Some(Progress { value, target })
+    };
+    assert_eq!(quests.progress_of(&defs, &"hunt", &"wolf"), wolves(2.0));
+    let _ = quests.complete(&"hunt");
+    assert_eq!(quests.progress_of(&defs, &"hunt", &"wolf"), wolves(3.0));
+    assert_eq!(quests.progress_of(&defs, &"hunt", &"boar"), None);
+    assert_eq!(quests.progress_of(&defs, &"unknown", &"wolf"), None);
 }
 
 #[test]

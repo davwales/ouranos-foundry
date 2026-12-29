@@ -1,6 +1,6 @@
 use crate::{Id, QuestDef, QuestDefs};
 
-/// The quests one character is on, and the ones they completed.
+/// The quests one character is on, and the ones they completed or failed.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     feature = "bevy",
@@ -10,6 +10,9 @@ use crate::{Id, QuestDef, QuestDefs};
 pub struct Quests<Q: Id, G: Id> {
     active: Vec<ActiveQuest<Q, G>>,
     completed: Vec<Q>,
+    /// Saves from before 0.2 don't have it.
+    #[cfg_attr(feature = "serde", serde(default = "Vec::new"))]
+    failed: Vec<Q>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,8 +56,8 @@ pub struct QuestReport<Q, G> {
     pub kind: QuestReportKind<G>,
 }
 
-/// What can happen to a quest. Each one that is started ends once at most, by being completed or
-/// abandoned.
+/// What can happen to a quest. Each one that is started ends once at most: it is completed, failed
+/// or abandoned.
 #[derive(Clone, Debug, PartialEq)]
 pub enum QuestReportKind<G> {
     /// It is active now, with nothing done.
@@ -65,8 +68,12 @@ pub enum QuestReportKind<G> {
     GoalDone(G),
     /// All of its goals are done, or [`Quests::complete`] said so.
     Completed,
+    /// It was lost: [`Quests::fail`] said so.
+    Failed,
     /// It was given up, or the game no longer defines it.
     Abandoned,
+    /// That it was completed or failed doesn't count any more, so it can be started again.
+    Forgotten,
 }
 
 // Derived, this would ask for a default id.
@@ -75,17 +82,18 @@ impl<Q: Id, G: Id> Default for Quests<Q, G> {
         Self {
             active: Vec::new(),
             completed: Vec::new(),
+            failed: Vec::new(),
         }
     }
 }
 
 impl<Q: Id, G: Id> Quests<Q, G> {
-    /// Starts a quest from zero. `None` means that nothing changed: it is active or completed
-    /// already, or `defs` doesn't have it.
+    /// Starts a quest from zero. `None` means that nothing changed: it is active, completed or
+    /// failed already, or `defs` doesn't have it.
     #[must_use]
     pub fn start(&mut self, defs: &QuestDefs<Q, G>, id: Q) -> Option<QuestReport<Q, G>> {
         defs.get(&id)?;
-        if self.is_active(&id) || self.is_completed(&id) {
+        if self.is_active(&id) || self.is_completed(&id) || self.is_failed(&id) {
             return None;
         }
 
@@ -99,8 +107,8 @@ impl<Q: Id, G: Id> Quests<Q, G> {
         })
     }
 
-    /// Starts every quest that is neither active nor completed, in the order of their ids. For
-    /// achievements: call it on new ones, and on loaded ones for those added since.
+    /// Starts every quest that is neither active, completed nor failed, in the order of their ids.
+    /// For achievements: call it on new ones, and on loaded ones for those added since.
     #[must_use]
     pub fn start_all(&mut self, defs: &QuestDefs<Q, G>) -> Vec<QuestReport<Q, G>> {
         defs.iter()
@@ -120,6 +128,28 @@ impl<Q: Id, G: Id> Quests<Q, G> {
         let report = self.end(id, QuestReportKind::Completed)?;
         self.completed.push(id.clone());
         Some(report)
+    }
+
+    /// Loses an active quest: who had to be protected is dead, or the time is up. `None` if it isn't
+    /// active.
+    #[must_use]
+    pub fn fail(&mut self, id: &Q) -> Option<QuestReport<Q, G>> {
+        let report = self.end(id, QuestReportKind::Failed)?;
+        self.failed.push(id.clone());
+        Some(report)
+    }
+
+    /// Forgets that a quest was completed or failed, so that it can be started again, from zero.
+    /// `None` if it was neither.
+    #[must_use]
+    pub fn forget(&mut self, id: &Q) -> Option<QuestReport<Q, G>> {
+        let ended = self.is_completed(id) || self.is_failed(id);
+        self.completed.retain(|other| other != id);
+        self.failed.retain(|other| other != id);
+        ended.then(|| QuestReport {
+            id: id.clone(),
+            kind: QuestReportKind::Forgotten,
+        })
     }
 
     /// Adds to a goal in every active quest that has it. An amount of 0 or less adds nothing.
@@ -172,10 +202,16 @@ impl<Q: Id, G: Id> Quests<Q, G> {
         self.find(id).is_some()
     }
 
-    /// Whether a quest was completed, ever.
+    /// Whether a quest was completed, and not forgotten since.
     #[must_use]
     pub fn is_completed(&self, id: &Q) -> bool {
         self.completed.contains(id)
+    }
+
+    /// Whether a quest was failed, and not forgotten since.
+    #[must_use]
+    pub fn is_failed(&self, id: &Q) -> bool {
+        self.failed.contains(id)
     }
 
     /// Every active quest, in the order they were started.
@@ -186,6 +222,19 @@ impl<Q: Id, G: Id> Quests<Q, G> {
     /// Every completed quest, in the order they were completed.
     pub fn completed(&self) -> impl Iterator<Item = &Q> {
         self.completed.iter()
+    }
+
+    /// Every failed quest, in the order they were failed.
+    pub fn failed(&self) -> impl Iterator<Item = &Q> {
+        self.failed.iter()
+    }
+
+    /// How far one goal of a quest has come, as [`Quests::progress`] has it. `None` if `defs` doesn't
+    /// have the quest, or the quest doesn't have the goal.
+    #[must_use]
+    pub fn progress_of(&self, defs: &QuestDefs<Q, G>, id: &Q, goal: &G) -> Option<Progress> {
+        let mut progress = self.progress(defs, id);
+        progress.find_map(|(other, progress)| (other == goal).then_some(progress))
     }
 
     /// How far each goal of a quest has come, in the order of its definition. All are done for a

@@ -1,4 +1,5 @@
-//! A quest log: quests that share goals, one that follows another, and an achievement.
+//! A quest log: quests that share goals, one that follows another, one that can be lost, and an
+//! achievement.
 
 use bevy::prelude::*;
 use demos::{Log, Readout, demo, palette};
@@ -10,6 +11,7 @@ enum Quest {
     Hides,
     Orchard,
     Roof,
+    Lamb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,6 +45,7 @@ impl Quest {
             Self::Hides => "Hides for the tanner",
             Self::Orchard => "Boars in the orchard",
             Self::Roof => "A new roof",
+            Self::Lamb => "Keep the lamb alive",
         }
     }
 
@@ -84,6 +87,7 @@ fn main() {
             QuestDef::new([(Goal::DefeatBoar, 3.0), (Goal::TalkToElder, 1.0)]),
         ),
         (Quest::Roof, QuestDef::new([(Goal::HoldGold, 200.0)])),
+        (Quest::Lamb, QuestDef::new([(Goal::DefeatWolf, 5.0)])),
     ])
     .expect("the quests are defined above");
     let hunter = QuestDef::new([(Goal::DefeatAny, 8.0)]);
@@ -98,6 +102,7 @@ fn main() {
          G  find 30 gold\n\
          S  spend 30 gold: the bar stays\n\
          A  abandon the roof, or start it again\n\
+         D  the lamb dies, or there is a new one\n\
          \n\
          Three wolves and a talk to the elder\n\
          start a new quest. 8 of anything\n\
@@ -139,7 +144,7 @@ fn setup(mut commands: Commands, defs: Res<AchievementDefs>) {
 }
 
 fn first_quests(mut quests: QuestsMut, player: Single<Entity, With<Quests>>) {
-    for quest in [Quest::Wolves, Quest::Hides, Quest::Roof] {
+    for quest in [Quest::Wolves, Quest::Hides, Quest::Roof, Quest::Lamb] {
         quests.start(*player, quest);
     }
 }
@@ -174,6 +179,10 @@ fn keys(
     if keys.just_pressed(KeyCode::KeyA) && !quests.abandon(*player, &Quest::Roof) {
         quests.start(*player, Quest::Roof);
     }
+    if keys.just_pressed(KeyCode::KeyD) && !quests.fail(*player, &Quest::Lamb) {
+        quests.forget(*player, &Quest::Lamb);
+        quests.start(*player, Quest::Lamb);
+    }
     quests.reach(*player, &Goal::HoldGold, purse.0);
 }
 
@@ -192,7 +201,9 @@ fn react(
             }
             QuestReportKind::GoalDone(goal) => format!("{}: done", goal.text()),
             QuestReportKind::Completed => format!("{title}: completed, +50 gold"),
+            QuestReportKind::Failed => format!("{title}: failed"),
             QuestReportKind::Abandoned => format!("{title}: abandoned"),
+            QuestReportKind::Forgotten => format!("{title}: can be done again"),
         });
         if report.kind == QuestReportKind::Completed
             && let Ok(mut purse) = purses.get_mut(*entity)
@@ -231,7 +242,8 @@ fn draw_log(
         .entity(*log)
         .despawn_children()
         .with_children(|log| {
-            for quest in quests.active().chain(quests.completed()) {
+            let ended = quests.completed().chain(quests.failed());
+            for quest in quests.active().chain(ended) {
                 draw_quest(log, quest.title(), quests, &quest_defs, quest);
             }
             log.spawn((
@@ -253,7 +265,13 @@ fn draw_quest<Q: Id>(
     defs: &ouranos_quests::QuestDefs<Q, Goal>,
     id: &Q,
 ) {
-    let completed = quests.is_completed(id);
+    let ended = if quests.is_completed(id) {
+        Some(("done", palette::FRIEND))
+    } else if quests.is_failed(id) {
+        Some(("failed", palette::ENEMY))
+    } else {
+        None
+    };
     log.spawn((
         Node {
             flex_direction: FlexDirection::Column,
@@ -261,23 +279,18 @@ fn draw_quest<Q: Id>(
             row_gap: px(6),
             ..default()
         },
-        BackgroundColor(palette::SURFACE.with_alpha(if completed { 0.4 } else { 1.0 })),
+        BackgroundColor(palette::SURFACE.with_alpha(if ended.is_some() { 0.4 } else { 1.0 })),
     ))
     .with_children(|card| {
         card.spawn((
-            Text::new(if completed {
-                format!("{title}: done")
-            } else {
-                title.to_owned()
+            Text::new(match ended {
+                Some((how, _)) => format!("{title}: {how}"),
+                None => title.to_owned(),
             }),
             TextFont::from_font_size(18.0),
-            TextColor(if completed {
-                palette::FRIEND
-            } else {
-                palette::TEXT
-            }),
+            TextColor(ended.map_or(palette::TEXT, |(_, color)| color)),
         ));
-        if completed {
+        if ended.is_some() {
             return;
         }
         for (goal, progress) in quests.progress(defs, id) {

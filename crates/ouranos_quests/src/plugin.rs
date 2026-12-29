@@ -62,7 +62,8 @@ pub struct QuestsMut<'w, 's, Q: Id, G: Id> {
 }
 
 impl<Q: Id, G: Id> QuestsMut<'_, '_, Q, G> {
-    /// Starts a quest from zero. Returns whether it did: not if it is active or completed already.
+    /// Starts a quest from zero. Returns whether it did: not if it is active, completed or failed
+    /// already.
     pub fn start(&mut self, entity: Entity, id: Q) -> bool {
         let defs = self.defs.as_deref();
         if defs.is_some_and(|defs| defs.get(&id).is_none()) {
@@ -75,6 +76,17 @@ impl<Q: Id, G: Id> QuestsMut<'_, '_, Q, G> {
     /// Gives up a quest and forgets its progress. Returns whether it was active.
     pub fn abandon(&mut self, entity: Entity, id: &Q) -> bool {
         self.change(entity, |quests, _| quests.abandon(id))
+    }
+
+    /// Loses an active quest. Returns whether it did.
+    pub fn fail(&mut self, entity: Entity, id: &Q) -> bool {
+        self.change(entity, |quests, _| quests.fail(id))
+    }
+
+    /// Forgets that a quest was completed or failed, so that it can be started again. Returns whether
+    /// it did.
+    pub fn forget(&mut self, entity: Entity, id: &Q) -> bool {
+        self.change(entity, |quests, _| quests.forget(id))
     }
 
     /// Adds to a goal in every active quest that has it. Returns whether any moved.

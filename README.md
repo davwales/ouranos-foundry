@@ -15,7 +15,7 @@ Game features as separate Rust crates for [Bevy](https://bevy.org). Take only wh
 | [`ouranos_interaction`](crates/ouranos_interaction) | What the player can use, and which one they mean | 0.1 |
 | [`ouranos_inventory`](crates/ouranos_inventory) | Slots that hold stacks of items | 0.1 |
 | [`ouranos_loot`](crates/ouranos_loot) | Weighted, nested loot tables | 0.1 |
-| [`ouranos_quests`](crates/ouranos_quests) | Quests, objectives and achievements | 0.1 |
+| [`ouranos_quests`](crates/ouranos_quests) | Quests, objectives and achievements | 0.2 |
 | [`ouranos_reputation`](crates/ouranos_reputation) | Standing with factions, and how it spreads | 0.1 |
 | [`ouranos_rng`](crates/ouranos_rng) | Random numbers that never change for a seed | 0.1 |
 | [`ouranos_saves`](crates/ouranos_saves) | Save slots that survive crashes and updates | 0.1 |

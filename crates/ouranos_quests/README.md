@@ -127,13 +127,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Type | For |
 |---|---|
 | `QuestDef`, `QuestDefs` | The goals of each quest, and how much of each is enough. A resource. |
-| `Quests` | The active and completed quests of whoever has them. A component. |
+| `Quests` | The active, completed and failed quests of whoever has them. A component. |
 | `QuestsMut` | Changes quests from any system, and announces it. A system parameter. |
 | `QuestMessage` | What happened, to whom. |
 | `QuestsPlugin` | Adds the definitions and the messages, and puts loaded quests right. |
 
-- **A quest log:** `active()`, `completed()`, and `progress(defs, quest)` for a line per goal. Draw
-  it again when `Changed<Quests>` says so.
+- **A quest log:** `active()`, `completed()`, `failed()`, and `progress(defs, quest)` for a line per
+  goal. Draw it again when `Changed<Quests>` says so.
+- **A counter beside the wolves:** `progress_of(defs, quest, goal)`.
 - **A toast** ("Wolves 2/3"): `QuestReportKind::Progressed` has the goal, its value and its target.
 - **Anything else:** `quests.change(player, |quests, defs| quests.start_all(defs))`.
 
@@ -149,8 +150,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **Goals are done in any order.** The last one completes the quest.
 - **Order in one call:** quest by quest, in the order they were started. For each: `Progressed`,
   then `GoalDone`, then `Completed`.
-- **A completed quest stays completed.** It can't be started again.
+- **A completed quest stays completed, and a failed one stays failed.** Neither can be started again,
+  unless you `forget` it: then it can, from zero.
 - **An abandoned quest is forgotten.** It can be started again, from zero.
+- **Only the game knows when a quest is lost,** so only `fail` does that. The progress of a failed
+  quest is not kept.
 - **A reaction comes after the whole call.** A quest that starts when another completes gets nothing
   of what completed it.
 - **`Changed<Quests>`** is true when something is reported.
@@ -219,7 +223,7 @@ in the next `FixedUpdate`, in `QuestsSystems`. Without Bevy, call `settle` after
 | A target was lowered, or a goal taken out | What is met now counts as done. If that is all of the quest, it is `Completed` on the next step. |
 | A target was raised, or a goal added | It has to be met. The goal keeps its progress, and a new one starts at 0. |
 | The quest is no longer defined | It is `Abandoned` on the next step. |
-| Any of these, for a completed quest | Nothing. It stays completed. |
+| Any of these, for a completed or failed quest | Nothing. It stays completed or failed. |
 
 To take a quest or a goal out of the game, take it out of the definitions and leave its id in your
 enum. A save with an id that the enum doesn't have can't be read.
@@ -227,6 +231,9 @@ enum. A save with an id that the enum doesn't have can't be read.
 ## Extending
 
 - **Title, reward, who gives it, what comes next:** a method on your enum, with a `match`.
+- **A time limit:** count the time down yourself, for as long as the quest `is_active`, and then call
+  `fail`.
+- **A bounty for every day:** when a new day starts, `forget` yesterday's and `start` it again.
 - **Any enemy, or a wolf:** two goals. A wolf counts for `DefeatAny` and for `DefeatWolf`.
 - **A quest for the whole party:** put `Quests` on an entity of its own, and report everyone's deeds
   to it.
@@ -235,4 +242,4 @@ enum. A save with an id that the enum doesn't have can't be read.
 
 | Bevy | `ouranos_quests` | Branch |
 |---|---|---|
-| 0.20 | 0.1 | `bevy-0.20` |
+| 0.20 | 0.2 | `bevy-0.20` |
