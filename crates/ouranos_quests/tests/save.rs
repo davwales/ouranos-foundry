@@ -73,6 +73,20 @@ fn loading_restores_progress_and_completed_quests() {
 }
 
 #[test]
+fn a_failed_quest_is_saved_and_a_save_from_before_there_were_any_still_loads() {
+    let mut quests = Quests::default();
+    let _ = quests.start(&defs(), Quest::Wolves);
+    let _ = quests.fail(&Quest::Wolves);
+    let saved = serde_json::to_string(&quests).unwrap();
+    let loaded: Quests = serde_json::from_str(&saved).unwrap();
+    assert!(loaded.is_failed(&Quest::Wolves));
+
+    let old: Quests = serde_json::from_str(r#"{ "active": [], "completed": ["Wolves"] }"#).unwrap();
+    assert!(old.is_completed(&Quest::Wolves));
+    assert_eq!(old.failed().count(), 0);
+}
+
+#[test]
 fn a_saved_value_that_makes_no_sense_counts_as_none() {
     let defs = defs();
     let saved = r#"{
