@@ -82,15 +82,15 @@ App::new()
 - **A press with nothing to use returns false,** also when the focus has just been turned off or
   despawned. Let the button mean something else then.
 - **A hold** starts with a press, and is used once when it is complete. Holding on doesn't use it
-  again.
+  again, and neither does another press. `use_now` completes it at once.
 - **Losing the focus abandons a hold.** The order is `HoldAbandoned`, `Unfocused`, and then
   `Focused` for the next one.
 - **A focus that is despawned is `Unfocused`** on the next step like any other. Its entity is gone
   when you read that.
 - **An interactor that is despawned reports nothing.** Draw a highlight from `focused()` each frame
   rather than from messages, and it can't be left behind.
-- **It runs in `FixedUpdate`:** first focus, then holds. Positions are those of the last frame that
-  was drawn.
+- **It runs in `FixedUpdate`:** first focus, then holds. Positions are those of that moment, also of
+  what was spawned just before.
 
 ## Extending
 

@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_reflect::prelude::*;
-use bevy_transform::components::{GlobalTransform, Transform};
+use bevy_transform::components::Transform;
 
 /// Something that can be used: a door, a chest, someone to talk to.
 #[derive(Component, Reflect, Clone, Debug, PartialEq)]
@@ -83,11 +83,11 @@ impl Interactor {
     /// How far away it is, if that is within reach.
     pub(crate) fn distance_to(
         &self,
-        from: &GlobalTransform,
+        from: Vec3,
         interactable: &Interactable,
-        at: &GlobalTransform,
+        at: Vec3,
     ) -> Option<f32> {
-        let mut between = at.translation() - from.translation();
+        let mut between = at - from;
         if self.flat {
             between *= Vec3::new(1.0, 1.0, 0.0);
         }

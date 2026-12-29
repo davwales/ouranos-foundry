@@ -63,9 +63,8 @@ impl World {
         self.app.world_mut().spawn((interactable, at)).id()
     }
 
-    /// One frame to place everything and one to notice.
+    /// A step to notice what there is.
     fn settle(&mut self) {
-        self.app.update();
         self.app.update();
     }
 
@@ -247,6 +246,50 @@ fn an_interactor_never_focuses_itself() {
 }
 
 #[test]
+fn looking_at_oneself_is_no_focus_either() {
+    let mut world = World::new();
+    let player = world.player;
+    world
+        .app
+        .world_mut()
+        .entity_mut(player)
+        .insert((Interactable::default(), LooksAt(Some(player))));
+    world.settle();
+    assert_eq!(world.player().focused(), None);
+}
+
+#[test]
+fn what_was_just_spawned_is_where_it_was_spawned() {
+    let mut world = World::new();
+    // Bevy places what is there at the start by itself.
+    world.step(1);
+    world.thing(1000.0, priority(1));
+    let near = world.thing(5.0, priority(0));
+    // Its parent moves it out of reach.
+    let level = Transform::from_xyz(1000.0, 0.0, 0.0);
+    let level = world.app.world_mut().spawn(level).id();
+    let inside = world.thing(5.0, priority(1));
+    let mut inside = world.app.world_mut().entity_mut(inside);
+    inside.insert(ChildOf(level));
+
+    world.step(1);
+    assert_eq!(world.player().focused(), Some(near));
+    world.step(1);
+    assert_eq!(world.seen(), [(near, Focused)]);
+}
+
+#[test]
+fn what_moved_before_the_step_is_where_it_is_now() {
+    let mut world = World::new();
+    let cart = world.thing(5.0, priority(0));
+    world.settle();
+    let mut at = world.app.world_mut().get_mut::<Transform>(cart).unwrap();
+    at.translation.x = 50.0;
+    world.step(1);
+    assert_eq!(world.player().focused(), None);
+}
+
+#[test]
 fn a_press_uses_it_at_once() {
     let mut world = World::new();
     let door = world.thing(1.0, priority(0));
@@ -360,6 +403,37 @@ fn using_it_now_skips_the_hold() {
     world.settle();
     assert!(world.act(|interact, player| interact.use_now(player)));
     assert_eq!(world.seen(), [(chest, Focused), (chest, Used)]);
+}
+
+#[test]
+fn using_it_now_completes_a_hold_that_has_begun() {
+    let mut world = World::new();
+    let chest = world.thing(1.0, hold(0.25));
+    world.settle();
+    world.press();
+    world.step(1);
+    assert!(world.act(|interact, player| interact.use_now(player)));
+    assert_eq!(world.player().hold_progress(), None);
+    world.step(5);
+    assert_eq!(
+        world.seen(),
+        [(chest, Focused), (chest, HoldStarted), (chest, Used)]
+    );
+}
+
+#[test]
+fn pressing_again_doesnt_start_a_hold_again() {
+    let mut world = World::new();
+    let chest = world.thing(1.0, hold(0.25));
+    world.settle();
+    assert!(world.press());
+    world.step(2);
+    assert!(world.press());
+    world.step(1);
+    assert_eq!(
+        world.seen(),
+        [(chest, Focused), (chest, HoldStarted), (chest, Used)]
+    );
 }
 
 #[test]
